@@ -1,0 +1,267 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import type { OpenInput, Qr, Roster, RosterStudent } from "@/types/attendance";
+import { teacherApi } from "@/lib/teacher-api";
+import { ApiError, errorMessage } from "@/lib/api";
+import { fromLocal, localInput, time } from "@/lib/date";
+import { AttendanceBadge, StateBadge } from "@/components/common/StatusBadge";
+import QrDisplay from "@/components/teacher/QrDisplay";
+import CorrectionDialog from "@/components/teacher/CorrectionDialog";
+import SeatBoard from "@/components/teacher/SeatBoard";
+import AuditDialog from "@/components/teacher/AuditDialog";
+import VerificationDialog from "@/components/teacher/VerificationDialog";
+import styles from "./TeacherUi.module.css";
+
+function isPending(student: RosterStudent) {
+  return student.statusCode === null || student.statusCode === "PENDING";
+}
+
+function CheckCount({ label, count, action, onClick, ariaLabel }: {
+  label: string; count: number; action: string; onClick: () => void; ariaLabel: string;
+}) {
+  return <div className={`${styles.phaseCount} ${count > 0 ? styles.countAttention : ""}`}>
+    <dt>{label}</dt>
+    <dd><strong>{count}</strong><span>人</span></dd>
+    {count > 0 && <dd>
+      <button className="secondary compact" type="button" onClick={onClick}
+        aria-controls="attendance-roster" aria-label={ariaLabel}>{action}</button>
+    </dd>}
+  </div>;
+}
+
+export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
+  const [data, setData] = useState<Roster | null>(null), [qr, setQr] = useState<Qr | null>(null);
+  const [error, setError] = useState(""), [busy, setBusy] = useState(false), [retry, setRetry] = useState(0);
+  const [confirming, setConfirming] = useState(false), [selected, setSelected] = useState<RosterStudent | null>(null);
+  const [filter, setFilter] = useState(""), [view, setView] = useState("roster"), [audit, setAudit] = useState<string | null>(null);
+  const [rosterFilter, setRosterFilter] = useState<"all" | "pending" | "review">("all");
+  const [verification, setVerification] = useState<RosterStudent | null>(null);
+  const [qrError, setQrError] = useState("");
+  const rosterHeading = useRef<HTMLHeadingElement>(null);
+  const state = data?.lesson.attendanceState;
+  useEffect(() => {
+    const ctrl = new AbortController();
+    teacherApi.roster(lessonId, ctrl.signal).then(r => { setData(r); setError(""); }).catch(e => { if (!ctrl.signal.aborted) setError(errorMessage(e)); });
+    return () => ctrl.abort();
+  }, [lessonId, retry]);
+  useEffect(() => {
+    if (!(state === "OPEN" || state === "CLOSED") || busy || selected || verification) return;
+    const ctrl = new AbortController(); let inFlight = false;
+    const timer = setInterval(async () => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+      try { const r = await teacherApi.roster(lessonId, ctrl.signal); if (!ctrl.signal.aborted) { setData(r); setError(""); } }
+      catch (e) { if (!ctrl.signal.aborted) setError(errorMessage(e)); }
+      finally { inFlight = false; }
+    }, 3000);
+    return () => { clearInterval(timer); ctrl.abort(); };
+  }, [state, lessonId, busy, selected, verification]);
+  useEffect(() => {
+    if (state !== "OPEN" || busy) return;
+    const ctrl = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      if (ctrl.signal.aborted) return;
+      if (document.hidden) {
+        timer = setTimeout(refresh, 1000);
+        return;
+      }
+      try {
+        const next = await teacherApi.currentQr(lessonId, ctrl.signal);
+        if (!ctrl.signal.aborted) {
+          setQr(next);
+          setQrError("");
+        }
+      } catch (e) {
+        if (ctrl.signal.aborted) return;
+        if (e instanceof ApiError && e.code === "ATTENDANCE_CLOSED") {
+          setQrError(e.message);
+          return;
+        }
+        setQrError("QRを更新できません。再試行しています。");
+        timer = setTimeout(refresh, 1500);
+      }
+    }
+    timer = setTimeout(refresh, qr ? Math.max(250, qr.refreshAfterMs) : 0);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  }, [state, busy, lessonId, qr]);
+  async function open(input: OpenInput) {
+    setBusy(true); setError(""); setQrError("");
+    try { const q = await teacherApi.open(lessonId, input); setQr(q); setData(await teacherApi.roster(lessonId)); }
+    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+  async function change(action: "close" | "finalize") {
+    setBusy(true); setError("");
+    try {
+      setData(await teacherApi[action](lessonId));
+      setQr(null);
+      setConfirming(false);
+      if (action === "finalize" && rosterFilter === "pending") setRosterFilter("all");
+    }
+    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+  function start(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const f = new FormData(e.currentTarget);
+    void open({ expiresInSeconds: 20, attendanceBaseAt: fromLocal(String(f.get("base"))), lateAfterAt: fromLocal(String(f.get("late"))),
+      absentAfterAt: f.get("absent") ? fromLocal(String(f.get("absent"))) : null,
+      reason: String(f.get("reason")) });
+  }
+  if (!data) return <><Link href="/teacher">担当授業へ戻る</Link>{error ? <p className="error" role="alert">{error}</p> : <p aria-busy="true">名簿を読み込んでいます…</p>}<button className="secondary" onClick={() => setRetry(v => v + 1)}>再取得</button></>;
+  const { lesson, items } = data;
+  const scheduledStart = new Date(lesson.startsAt);
+  const defaultLate = new Date(Math.min(scheduledStart.getTime() + 5 * 60_000, Date.parse(lesson.endsAt) - 1000));
+  const pending = items.filter(isPending).length;
+  const recorded = items.length - pending;
+  const needsReview = items.filter(student => student.verification?.state === "REVIEW_REQUIRED").length;
+  const pendingOnly = rosterFilter === "pending";
+  const reviewOnly = rosterFilter === "review";
+  const shown = items.filter(student =>
+    (!pendingOnly || isPending(student)) &&
+    (!reviewOnly || student.verification?.state === "REVIEW_REQUIRED") &&
+    `${student.studentNo} ${student.displayName}`.includes(filter));
+  const counts = [
+    ["出席（遅刻・早退含む）", items.filter(student => student.statusCode === "PRESENT").length],
+    ["欠課", items.filter(student => student.statusCode === "ABSENT").length],
+    ["公認欠席", items.filter(student => student.statusCode === "APPROVED_ABSENCE").length],
+    ["特別欠席", items.filter(student => student.statusCode === "SPECIAL_ABSENCE").length],
+  ] as const;
+  function showRoster(kind: typeof rosterFilter) {
+    setView("roster");
+    setFilter("");
+    setRosterFilter(kind);
+    setConfirming(false);
+    rosterHeading.current?.focus();
+  }
+  return <>
+    <Link className="back-link" href="/teacher">担当授業へ戻る</Link>
+    <header className="page-heading">
+      <div>
+        <h1>{lesson.subjectName}</h1>
+        <p className="muted">{lesson.lessonDate} ／ {lesson.className} ／ {time(lesson.startsAt)}〜{time(lesson.endsAt)}</p>
+      </div>
+      <StateBadge value={lesson.attendanceState} />
+    </header>
+    {error && <p role="alert" className="error">{error}</p>}
+    {state === "NOT_STARTED" && <section className="panel">
+      <h2>出席受付</h2>
+      <p className="muted">時刻は日本時間です。開始後は判定時刻が固定されます。</p>
+      <form onSubmit={start}>
+        <div className="form-grid">
+          <label>授業開始の基準時刻<input type="datetime-local" name="base" step={1} defaultValue={localInput(scheduledStart, true)} required /></label>
+          <label>遅刻になる時刻<input type="datetime-local" name="late" step={1} defaultValue={localInput(defaultLate, true)} required /></label>
+        </div>
+        <details className="reception-options" onInvalidCapture={e => { e.currentTarget.open = true; }}>
+          <summary>欠課になる時刻と設定理由</summary>
+            <label>欠課になる時刻（任意）<input type="datetime-local" name="absent" /></label>
+          <label>基準の設定理由<input name="reason" required maxLength={255} defaultValue="受付開始時に基準を確認" /></label>
+        </details>
+        <button disabled={busy}>基準を確定して受付開始</button>
+      </form>
+    </section>}
+    {state === "OPEN" && <section className={`panel ${styles.phasePanel}`} aria-labelledby="reception-heading">
+      <div className={styles.receptionHeader}>
+        <h2 id="reception-heading">出席受付中</h2>
+        <button onClick={() => void change("close")} disabled={busy}>受付を終了</button>
+      </div>
+      <dl className={styles.phaseCounts}>
+        <div className={styles.phaseCount}>
+          <dt>記録済み</dt>
+          <dd><strong>{recorded}</strong><span> / {items.length}人</span></dd>
+          <dd><progress value={recorded} max={items.length || 1} aria-label="出席の記録進捗" /></dd>
+        </div>
+        <CheckCount label="未登録・未確認" count={pending} action="未登録者を見る"
+          onClick={() => showRoster("pending")} ariaLabel={`未登録・未確認の${pending}人を表示`} />
+      </dl>
+    </section>}
+    {state === "CLOSED" && <section className={`panel ${styles.phasePanel}`} aria-labelledby="finalize-heading">
+      <h2 id="finalize-heading">出席確定前の確認</h2>
+      <dl className={styles.phaseCounts}>
+        <CheckCount label="未登録・未確認" count={pending} action="未登録者を見る"
+          onClick={() => showRoster("pending")} ariaLabel={`未登録・未確認の${pending}人を表示`} />
+        <CheckCount label="本人確認待ち" count={needsReview} action="本人確認待ちを見る"
+          onClick={() => showRoster("review")} ariaLabel={`本人確認待ちの${needsReview}人を表示`} />
+      </dl>
+      {confirming ? <div className="confirmation">
+        <p>{pending > 0 ? `未登録・未確認の${pending}人を欠課として確定します。` : "現在の名簿で出席を確定します。"}</p>
+        {needsReview > 0 && <p>本人確認待ちの{needsReview}人は、確定後も名簿から確認できます。</p>}
+        <div className="actions">
+          <button disabled={busy} onClick={() => void change("finalize")}>
+            {pending > 0 ? "未登録者を欠課として確定する" : "出席を確定する"}</button>
+          <button className="secondary" disabled={busy} onClick={() => setConfirming(false)}>戻る</button>
+        </div>
+      </div> : <button disabled={busy} onClick={() => setConfirming(true)}>出席確定へ進む</button>}
+    </section>}
+    {state === "FINALIZED" && <dl className={styles.finalSummary} aria-label="確定済みの出席状況">
+      {counts.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}<small>人</small></dd></div>)}
+    </dl>}
+    <div className={`${styles.workbench} ${state === "OPEN" ? styles.receiving : ""}`}>
+    {state === "OPEN" && <section className={`panel ${styles.qrPanel}`}>
+      <h2>受付用QRコード</h2>
+      {qr ? <QrDisplay key={qr.qrPayload} qr={qr} /> : <p className="muted">QRを準備しています…</p>}
+      {qrError && <p role="status">{qrError}</p>}
+      <div className="actions"><button className="secondary" onClick={() => void open({ expiresInSeconds: 20 })} disabled={busy}>QRを再発行</button></div>
+    </section>}
+    <section className="panel" id="attendance-roster" aria-labelledby="attendance-roster-heading">
+      <div className="section-heading">
+        <h2 id="attendance-roster-heading" ref={rosterHeading} tabIndex={-1}>出席名簿 <span className="muted">{items.length}人</span></h2>
+        <button className="secondary compact" disabled={busy} onClick={() => setRetry(v => v + 1)}>名簿を更新</button>
+      </div>
+      <div className="actions roster-options" role="group" aria-label="名簿の表示">
+        <button className={view === "roster" ? "compact" : "secondary compact"} aria-pressed={view === "roster"} onClick={() => setView("roster")}>出席番号順一覧</button>
+        <button className={view === "seats" ? "compact" : "secondary compact"} aria-pressed={view === "seats"} onClick={() => setView("seats")}>座席表</button>
+        {needsReview > 0 && state !== "CLOSED" && <button className="secondary compact" aria-pressed={reviewOnly && view === "roster"}
+          onClick={() => showRoster("review")}>要確認 {needsReview}人</button>}
+      </div>
+      {view === "roster" && <div className="roster-search">
+        {(pendingOnly || reviewOnly) && <div className={styles.filterNotice}>
+          <strong>{reviewOnly ? "本人確認が必要な学生のみ" : "未登録・未確認のみ"}</strong>
+          <button className="secondary compact" onClick={() => showRoster("all")}>全員を表示</button>
+        </div>}
+        <label>氏名・学生番号で絞込み<input value={filter} onChange={e => setFilter(e.target.value)} /></label>
+        {(filter || pendingOnly || reviewOnly) && <p>一覧の表示 {shown.length}人 / 全体 {items.length}人</p>}
+      </div>}
+      {view === "seats" ? <SeatBoard roster={data} onSelect={student => {
+        if (student.verification?.state === "REVIEW_REQUIRED") setVerification(student);
+        else setSelected(student);
+      }} disabled={busy} /> :
+        <div className="table-scroll">
+          <table>
+            <thead><tr><th>出席番号</th><th>学生番号</th><th>氏名</th><th>出席状態</th><th>初回登録時刻</th><th>備考</th><th>操作</th></tr></thead>
+            <tbody>{shown.map(student => <tr key={student.studentId}>
+              <td>{student.attendanceNo ?? "—"}</td>
+              <td>{student.studentNo}</td>
+              <td><strong>{student.displayName}</strong></td>
+              <td><AttendanceBadge value={student.statusCode} late={student.isLate} early={student.isEarlyLeave} /></td>
+              <td>{time(student.registeredAt)}</td>
+              <td style={{ whiteSpace: "normal", minWidth: 100 }}>{student.remarks ?? "—"}</td>
+              <td>{student.attendanceId && <div className={styles.tableActions}>
+                {student.verification?.state === "REVIEW_REQUIRED" && <button className="secondary compact"
+                  disabled={busy} onClick={() => setVerification(student)}>要確認</button>}
+                {student.verification?.state === "VERIFIED" && <button className="secondary compact"
+                  onClick={() => setVerification(student)}>本人確認の記録</button>}
+                {student.verification?.state === "NOT_CHECKED" && <span className="muted">未検査</span>}
+                {student.verification?.state === "UNAVAILABLE" && <span className="muted">判定材料なし</span>}
+                <button className="secondary compact" disabled={busy} onClick={() => setSelected(student)}>訂正</button>
+                <button className="secondary compact" onClick={() => setAudit(student.attendanceId)}>変更履歴</button>
+              </div>}</td>
+            </tr>)}</tbody>
+          </table>
+          {shown.length === 0 && <p>{filter ? "表示する学生がいません。" : pendingOnly
+            ? "未登録・未確認の学生はいません。" : reviewOnly ? "本人確認待ちの学生はいません。" : "表示する学生がいません。"}</p>}
+        </div>}
+    </section>
+    </div>
+    {state !== "NOT_STARTED" && <details className="panel">
+      <summary>開始時に確定した基準（参照のみ）</summary>
+      <p>出席の基準 {time(lesson.attendanceBaseAt)} / 遅刻 {time(lesson.lateAfterAt)} / 欠課 {time(lesson.absentAfterAt)}</p>
+      <p>早退は開始の基準から30分未満で欠課、それ以降は遅刻扱いです。</p>
+      <p>設定理由：{lesson.attendanceRuleNote ?? "—"}</p>
+      <p className="muted">設定者 {lesson.ruleSetByName ?? "—"} / {lesson.attendanceRuleSetAt ? new Date(lesson.attendanceRuleSetAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) : "—"}</p>
+    </details>}
+    {selected && <CorrectionDialog finalized={state === "FINALIZED"} student={selected} onClose={() => setSelected(null)} onSaved={setData} />}
+    {audit && <AuditDialog key={audit} attendanceId={audit} onClose={() => setAudit(null)} />}
+    {verification && <VerificationDialog student={verification} onClose={() => setVerification(null)}
+      onSaved={setData} onCorrection={() => { setSelected(verification); setVerification(null); }} />}
+  </>;
+}

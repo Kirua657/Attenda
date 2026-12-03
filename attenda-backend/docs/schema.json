@@ -1,0 +1,1328 @@
+{
+  "users": {
+    "label": "利用者アカウント",
+    "group": 0,
+    "fields": [
+      {
+        "name": "user_id",
+        "label": "利用者ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "login_id",
+        "label": "ログインID",
+        "type": "varchar(50)",
+        "key": "UK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "password_hash",
+        "label": "パスワードハッシュ",
+        "type": "varchar(255)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "display_name",
+        "label": "氏名",
+        "type": "varchar(50)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "role",
+        "label": "権限",
+        "type": "varchar(10)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "is_active",
+        "label": "利用可能",
+        "type": "boolean",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "created_at",
+        "label": "作成日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "updated_at",
+        "label": "更新日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": []
+  },
+  "students": {
+    "label": "学生",
+    "group": 0,
+    "fields": [
+      {
+        "name": "student_id",
+        "label": "学生ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "user_id",
+        "label": "利用者ID",
+        "type": "bigint",
+        "key": "FK, UK",
+        "ref": "users.user_id",
+        "nullable": false
+      },
+      {
+        "name": "student_no",
+        "label": "学生番号",
+        "type": "varchar(20)",
+        "key": "UK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "student_state",
+        "label": "在籍状態",
+        "type": "varchar(20)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": []
+  },
+  "teachers": {
+    "label": "教員",
+    "group": 0,
+    "fields": [
+      {
+        "name": "teacher_id",
+        "label": "教員ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "user_id",
+        "label": "利用者ID",
+        "type": "bigint",
+        "key": "FK, UK",
+        "ref": "users.user_id",
+        "nullable": false
+      },
+      {
+        "name": "teacher_code",
+        "label": "教員コード",
+        "type": "varchar(20)",
+        "key": "UK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "is_active",
+        "label": "在職中",
+        "type": "boolean",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": []
+  },
+  "academic_terms": {
+    "label": "年度と学期",
+    "group": 0,
+    "fields": [
+      {
+        "name": "term_id",
+        "label": "学期ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "academic_year",
+        "label": "年度",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "term_name",
+        "label": "学期名",
+        "type": "varchar(20)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "starts_on",
+        "label": "開始日",
+        "type": "date",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "ends_on",
+        "label": "終了日",
+        "type": "date",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": [
+      [
+        "academic_year",
+        "term_name"
+      ]
+    ]
+  },
+  "classes": {
+    "label": "年度別クラス",
+    "group": 0,
+    "fields": [
+      {
+        "name": "class_id",
+        "label": "クラスID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "academic_year",
+        "label": "年度",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "class_name",
+        "label": "クラス名",
+        "type": "varchar(20)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "grade",
+        "label": "学年",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "is_active",
+        "label": "利用可能",
+        "type": "boolean",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": [
+      [
+        "academic_year",
+        "class_name"
+      ]
+    ]
+  },
+  "class_memberships": {
+    "label": "クラス所属履歴",
+    "group": 0,
+    "fields": [
+      {
+        "name": "membership_id",
+        "label": "所属履歴ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "student_id",
+        "label": "学生ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "students.student_id",
+        "nullable": false
+      },
+      {
+        "name": "class_id",
+        "label": "クラスID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "classes.class_id",
+        "nullable": false
+      },
+      {
+        "name": "attendance_no",
+        "label": "出席番号",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "valid_from",
+        "label": "所属開始日",
+        "type": "date",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "valid_until",
+        "label": "所属終了日",
+        "type": "date",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      }
+    ],
+    "unique": [
+      [
+        "student_id",
+        "class_id",
+        "valid_from"
+      ]
+    ]
+  },
+  "subject_types": {
+    "label": "科目種別",
+    "group": 1,
+    "fields": [
+      {
+        "name": "subject_type_id",
+        "label": "科目種別ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "type_name",
+        "label": "講義 演習 実習",
+        "type": "varchar(20)",
+        "key": "UK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "required_numerator",
+        "label": "必要出席割合の分子",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "required_denominator",
+        "label": "同 分母",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": []
+  },
+  "subjects": {
+    "label": "科目マスタ",
+    "group": 1,
+    "fields": [
+      {
+        "name": "subject_id",
+        "label": "科目ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "subject_code",
+        "label": "科目コード",
+        "type": "varchar(20)",
+        "key": "UK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "subject_name",
+        "label": "科目名",
+        "type": "varchar(100)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "subject_type_id",
+        "label": "科目種別ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "subject_types.subject_type_id",
+        "nullable": false
+      },
+      {
+        "name": "is_active",
+        "label": "利用可能",
+        "type": "boolean",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": []
+  },
+  "courses": {
+    "label": "開講授業",
+    "group": 1,
+    "fields": [
+      {
+        "name": "course_id",
+        "label": "開講授業ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "course_code",
+        "label": "開講授業コード",
+        "type": "varchar(30)",
+        "key": "UK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "subject_id",
+        "label": "科目ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "subjects.subject_id",
+        "nullable": false
+      },
+      {
+        "name": "term_id",
+        "label": "学期ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "academic_terms.term_id",
+        "nullable": false
+      },
+      {
+        "name": "class_id",
+        "label": "対象クラスID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "classes.class_id",
+        "nullable": false
+      },
+      {
+        "name": "teacher_id",
+        "label": "主担当教員ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "teachers.teacher_id",
+        "nullable": false
+      },
+      {
+        "name": "planned_total_periods",
+        "label": "予定総時限数",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "required_numerator",
+        "label": "適用割合の分子",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "required_denominator",
+        "label": "適用割合の分母",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "late_conversion_count",
+        "label": "遅刻の欠課換算回数",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "early_conversion_count",
+        "label": "早退の欠課換算回数",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "is_active",
+        "label": "利用可能",
+        "type": "boolean",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": []
+  },
+  "course_students": {
+    "label": "授業対象者",
+    "group": 1,
+    "fields": [
+      {
+        "name": "course_student_id",
+        "label": "授業対象者ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "course_id",
+        "label": "開講授業ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "courses.course_id",
+        "nullable": false
+      },
+      {
+        "name": "student_id",
+        "label": "学生ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "students.student_id",
+        "nullable": false
+      },
+      {
+        "name": "valid_from",
+        "label": "対象開始日",
+        "type": "date",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "valid_until",
+        "label": "対象終了日",
+        "type": "date",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "assignment_source",
+        "label": "CLASS INDIVIDUAL",
+        "type": "varchar(20)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "reason",
+        "label": "個別変更理由",
+        "type": "text",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      }
+    ],
+    "unique": [
+      [
+        "course_id",
+        "student_id"
+      ]
+    ]
+  },
+  "periods": {
+    "label": "時限マスタ",
+    "group": 1,
+    "fields": [
+      {
+        "name": "period_no",
+        "label": "時限番号",
+        "type": "smallint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "start_time",
+        "label": "開始時刻",
+        "type": "time",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "end_time",
+        "label": "終了時刻",
+        "type": "time",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": []
+  },
+  "timetables": {
+    "label": "毎週の時間割",
+    "group": 1,
+    "fields": [
+      {
+        "name": "timetable_id",
+        "label": "時間割ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "course_id",
+        "label": "開講授業ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "courses.course_id",
+        "nullable": false
+      },
+      {
+        "name": "classroom_id",
+        "label": "通常の教室ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "classrooms.classroom_id",
+        "nullable": true
+      },
+      {
+        "name": "day_of_week",
+        "label": "曜日 1から7",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "period_no",
+        "label": "時限番号",
+        "type": "smallint",
+        "key": "FK",
+        "ref": "periods.period_no",
+        "nullable": false
+      },
+      {
+        "name": "is_active",
+        "label": "利用可能",
+        "type": "boolean",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": [
+      [
+        "course_id",
+        "day_of_week",
+        "period_no"
+      ]
+    ]
+  },
+  "classrooms": {
+    "label": "教室",
+    "group": 2,
+    "fields": [
+      {
+        "name": "classroom_id",
+        "label": "教室ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "classroom_name",
+        "label": "教室名",
+        "type": "varchar(50)",
+        "key": "UK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "current_layout_version",
+        "label": "現在の座席配置版",
+        "type": "integer",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "is_active",
+        "label": "利用可能",
+        "type": "boolean",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": []
+  },
+  "seats": {
+    "label": "座席と配置位置",
+    "group": 2,
+    "fields": [
+      {
+        "name": "seat_id",
+        "label": "座席ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "classroom_id",
+        "label": "教室ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "classrooms.classroom_id",
+        "nullable": false
+      },
+      {
+        "name": "layout_version",
+        "label": "座席配置版",
+        "type": "integer",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "seat_code",
+        "label": "座席表示名",
+        "type": "varchar(10)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "row_position",
+        "label": "表示行",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "column_position",
+        "label": "表示列",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "is_active",
+        "label": "利用可能",
+        "type": "boolean",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": [
+      [
+        "classroom_id",
+        "layout_version",
+        "seat_code"
+      ],
+      [
+        "classroom_id",
+        "layout_version",
+        "row_position",
+        "column_position"
+      ]
+    ]
+  },
+  "lessons": {
+    "label": "実施時限",
+    "group": 2,
+    "fields": [
+      {
+        "name": "lesson_id",
+        "label": "実施時限ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "course_id",
+        "label": "開講授業ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "courses.course_id",
+        "nullable": false
+      },
+      {
+        "name": "timetable_id",
+        "label": "元の時間割ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "timetables.timetable_id",
+        "nullable": true
+      },
+      {
+        "name": "teacher_id",
+        "label": "当日の担当教員ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "teachers.teacher_id",
+        "nullable": false
+      },
+      {
+        "name": "classroom_id",
+        "label": "当日の教室ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "classrooms.classroom_id",
+        "nullable": true
+      },
+      {
+        "name": "seat_layout_version",
+        "label": "当日の座席配置版",
+        "type": "integer",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "period_no",
+        "label": "当日の時限番号",
+        "type": "smallint",
+        "key": "FK",
+        "ref": "periods.period_no",
+        "nullable": true
+      },
+      {
+        "name": "lesson_date",
+        "label": "授業日",
+        "type": "date",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "starts_at",
+        "label": "授業開始日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "ends_at",
+        "label": "授業終了日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "delivery_mode",
+        "label": "NORMAL ONLINE",
+        "type": "varchar(10)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "execution_status",
+        "label": "PLANNED HELD CANCELLED",
+        "type": "varchar(10)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "is_makeup",
+        "label": "補講か",
+        "type": "boolean",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "makeup_for_lesson_id",
+        "label": "振替元の実施時限ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "lessons.lesson_id",
+        "nullable": true
+      },
+      {
+        "name": "attendance_state",
+        "label": "出席受付状態",
+        "type": "varchar(20)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "late_after_at",
+        "label": "遅刻の境界日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "absent_after_at",
+        "label": "欠課判定の境界日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "finalized_at",
+        "label": "出席確定日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "finalized_by_user_id",
+        "label": "出席確定者ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "users.user_id",
+        "nullable": true
+      },
+      {
+        "name": "attendance_base_at",
+        "type": "timestamptz",
+        "label": "判定基準の起点 開始前は未設定可",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "early_leave_before_at",
+        "type": "timestamptz",
+        "label": "早退境界 未決ならnullで手動確認",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "attendance_rule_note",
+        "type": "varchar(255)",
+        "label": "開始時に確定した基準の設定理由",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "attendance_rule_set_by_user_id",
+        "type": "bigint",
+        "label": "基準を確定した利用者",
+        "key": "FK",
+        "ref": "users.user_id",
+        "nullable": true
+      },
+      {
+        "name": "attendance_rule_set_at",
+        "type": "timestamptz",
+        "label": "基準を確定したサーバー時刻",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "cancellation_scope",
+        "type": "varchar(10)",
+        "label": "SCHOOL CLASS LESSON 休講でなければnull",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "cancellation_note",
+        "type": "varchar(255)",
+        "label": "休講等の理由",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "plan_treatment",
+        "type": "varchar(12)",
+        "label": "COUNT REMOVE REPLACE UNDECIDED",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": [
+      [
+        "course_id",
+        "starts_at"
+      ]
+    ]
+  },
+  "seat_assignments": {
+    "label": "実施時限ごとの座席",
+    "group": 2,
+    "fields": [
+      {
+        "name": "seat_assignment_id",
+        "label": "座席割当ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "lesson_id",
+        "label": "実施時限ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "lessons.lesson_id",
+        "nullable": false
+      },
+      {
+        "name": "student_id",
+        "label": "学生ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "students.student_id",
+        "nullable": false
+      },
+      {
+        "name": "seat_id",
+        "label": "座席ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "seats.seat_id",
+        "nullable": false
+      }
+    ],
+    "unique": [
+      [
+        "lesson_id",
+        "student_id"
+      ],
+      [
+        "lesson_id",
+        "seat_id"
+      ]
+    ]
+  },
+  "attendance_statuses": {
+    "label": "基本の出席区分",
+    "group": 3,
+    "fields": [
+      {
+        "name": "status_code",
+        "label": "基本状態コード",
+        "type": "varchar(20)",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "status_name",
+        "label": "基本状態名",
+        "type": "varchar(20)",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "display_order",
+        "label": "表示順",
+        "type": "smallint",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": []
+  },
+  "attendance_sessions": {
+    "label": "QRの発行と有効期限",
+    "group": 3,
+    "fields": [
+      {
+        "name": "session_id",
+        "label": "QR受付ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "lesson_id",
+        "label": "実施時限ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "lessons.lesson_id",
+        "nullable": false
+      },
+      {
+        "name": "token_hash",
+        "label": "受付トークンのハッシュ",
+        "type": "varchar(64)",
+        "key": "UK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "issued_by_user_id",
+        "label": "発行者ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "users.user_id",
+        "nullable": false
+      },
+      {
+        "name": "opened_at",
+        "label": "QR発行日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "expires_at",
+        "label": "有効期限",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "closed_at",
+        "label": "失効日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      }
+    ],
+    "unique": []
+  },
+  "attendances": {
+    "label": "学生の出席記録",
+    "group": 3,
+    "fields": [
+      {
+        "name": "attendance_id",
+        "label": "出席ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "lesson_id",
+        "label": "実施時限ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "lessons.lesson_id",
+        "nullable": false
+      },
+      {
+        "name": "student_id",
+        "label": "学生ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "students.student_id",
+        "nullable": false
+      },
+      {
+        "name": "status_code",
+        "label": "基本出席区分",
+        "type": "varchar(20)",
+        "key": "FK",
+        "ref": "attendance_statuses.status_code",
+        "nullable": false
+      },
+      {
+        "name": "is_late",
+        "label": "遅刻か",
+        "type": "boolean",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "is_early_leave",
+        "label": "早退か",
+        "type": "boolean",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "registered_at",
+        "label": "登録日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "left_at",
+        "label": "退室日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "registration_method",
+        "label": "QR MANUAL",
+        "type": "varchar(10)",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "qr_session_id",
+        "label": "使用したQR受付ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "attendance_sessions.session_id",
+        "nullable": true
+      },
+      {
+        "name": "remarks",
+        "label": "備考",
+        "type": "text",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "version",
+        "label": "更新競合の確認番号",
+        "type": "integer",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "updated_at",
+        "label": "更新日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": [
+      [
+        "lesson_id",
+        "student_id"
+      ]
+    ]
+  },
+  "attendance_histories": {
+    "label": "出席変更履歴",
+    "group": 3,
+    "fields": [
+      {
+        "name": "history_id",
+        "label": "変更履歴ID",
+        "type": "bigint",
+        "key": "PK",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "attendance_id",
+        "label": "出席ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "attendances.attendance_id",
+        "nullable": false
+      },
+      {
+        "name": "before_values",
+        "label": "変更前の出席内容",
+        "type": "jsonb",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "after_values",
+        "label": "変更後の出席内容",
+        "type": "jsonb",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "reason",
+        "label": "変更理由",
+        "type": "text",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      },
+      {
+        "name": "changed_by_user_id",
+        "label": "変更者ID",
+        "type": "bigint",
+        "key": "FK",
+        "ref": "users.user_id",
+        "nullable": false
+      },
+      {
+        "name": "changed_at",
+        "label": "変更日時",
+        "type": "timestamptz",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "unique": []
+  }
+}

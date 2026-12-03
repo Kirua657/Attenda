@@ -1,0 +1,351 @@
+package com.attenda.backend;
+
+import com.attenda.backend.attendance.AttendanceVerification;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** PostgreSQLの専用 *_test DBで、HTTP・セッション・SQL保存をまとめて検証する。 */
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
+    "spring.profiles.active=dev", "ATTENDA_DEV_PASSWORD=Automated-fixture-only-123!",
+    "attenda.guard.checks-enabled=false"
+})
+@Import(AttendanceIntegrationTests.TimeConfig.class)
+class AttendanceIntegrationTests {
+    static final Instant BASE=Instant.parse("2026-10-20T01:00:00Z");
+    @DynamicPropertySource
+    static void requireDedicatedDatabase(DynamicPropertyRegistry registry) {
+        String url=System.getenv("DB_URL");
+        if(url==null || !url.matches("jdbc:postgresql://[^/]+/[^?]+_test(?:\\?.*)?"))
+            throw new IllegalStateException("DB_URLに専用の末尾_testのDBを指定してください。テスト用データの投入前に停止しました。");
+        registry.add("spring.datasource.url", () -> url);
+    }
+    @TestConfiguration(proxyBeanMethods=false)
+    static class TimeConfig { @Bean @Primary TestClock testClock() { return new TestClock(); } }
+    static class TestClock extends Clock {
+        final AtomicReference<Instant> value=new AtomicReference<>(BASE);
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { return Clock.fixed(instant(),zone); }
+        @Override public Instant instant() { return value.get(); }
+        void advance(long seconds) { value.updateAndGet(i->i.plusSeconds(seconds)); }
+    }
+    @Autowired JdbcTemplate jdbc;
+    @Autowired Environment env;
+    @Autowired TestClock clock;
+    @Autowired AttendanceVerification verification;
+    final JsonMapper json=new JsonMapper();
+    long lesson;
+    Client teacher, a, b;
+    class Client {
+        final HttpClient http=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+        HttpResponse<String> call(String method,String path,Object body,boolean csrf) throws Exception {
+            HttpRequest.Builder req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+env.getProperty("local.server.port")+path));
+            if(csrf) {
+                JsonNode token=node(call("GET","/api/auth/csrf",null,false));
+                req.header(token.path("headerName").asText(),token.path("token").asText());
+            }
+            String content=body==null?"":body instanceof String s?s:json.writeValueAsString(body);
+            if(body!=null) req.header("Content-Type",body instanceof String?"application/x-www-form-urlencoded":"application/json");
+            req.method(method,HttpRequest.BodyPublishers.ofString(content));
+            return http.send(req.build(),HttpResponse.BodyHandlers.ofString());
+        }
+        Client login(String id) throws Exception {
+            assertEquals(200,call("POST","/api/auth/login","loginId="+id+"&password=Automated-fixture-only-123%21",true).statusCode());
+            return this;
+        }
+    }
+    JsonNode node(HttpResponse<String> response) { return json.readTree(response.body()); }
+    String path(String action) { return "/api/teacher/lessons/"+lesson+"/"+action; }
+    Map<String,Object> rule() { return Map.of("expiresInSeconds",60,"attendanceBaseAt",BASE.toString(),"lateAfterAt",BASE.plusSeconds(20).toString(),"reason","検証用の初期基準"); }
+    JsonNode open() throws Exception { var r=teacher.call("POST",path("open"),rule(),true); assertEquals(200,r.statusCode(),r.body()); return node(r); }
+    HttpResponse<String> register(Client client,String token) throws Exception { return client.call("POST","/api/student/attendances",Map.of("qrToken",token),true); }
+    JsonNode roster() throws Exception { return node(teacher.call("GET",path("roster"),null,false)); }
+    @BeforeEach void setup() throws Exception {
+        assertTrue(jdbc.queryForObject("SELECT current_database()",String.class).endsWith("_test"),"統合テストは専用の末尾_testのDBで実行してください。");
+        clock.value.set(BASE);
+        long unique=jdbc.queryForObject("SELECT nextval(pg_get_serial_sequence('lessons','lesson_id'))",Long.class);
+        OffsetDateTime start=BASE.atOffset(ZoneOffset.UTC).minusMinutes(1).plusNanos(unique*1_000);
+        lesson=jdbc.queryForObject("""
+            INSERT INTO lessons(course_id,teacher_id,period_no,lesson_date,starts_at,ends_at,delivery_mode,execution_status,is_makeup,attendance_state,late_after_at,plan_treatment)
+            SELECT course_id,teacher_id,1,'2026-10-20',?,?,'NORMAL','PLANNED',false,'NOT_STARTED',?,'COUNT'
+            FROM courses WHERE course_code='DEV-C1' RETURNING lesson_id
+            """,Long.class,start,BASE.atOffset(ZoneOffset.UTC).plusHours(1),BASE.atOffset(ZoneOffset.UTC).plusSeconds(20));
+        teacher=new Client().login("teacher-demo"); a=new Client().login("student-a"); b=new Client().login("student-b");
+    }
+    @Test void completeFlowKeepsPendingUntilFinalized() throws Exception {
+        String token=open().path("qrPayload").asText();
+        assertNotEquals(token,jdbc.queryForObject("SELECT token_hash FROM attendance_sessions WHERE lesson_id=?",String.class,lesson));
+        var first=register(a,token); assertEquals(201,first.statusCode(),first.body());
+        var original=node(first).path("registeredAt").asText();
+        assertEquals(409,register(a,token).statusCode());
+        assertEquals(original,roster().path("items").get(0).path("registeredAt").asText());
+        assertEquals(200,teacher.call("POST",path("close"),null,true).statusCode());
+        assertEquals("PENDING",roster().path("items").get(1).path("statusCode").asText());
+        assertEquals(409,register(b,token).statusCode());
+        assertEquals(200,teacher.call("POST",path("finalize"),null,true).statusCode());
+        var result=roster(); assertEquals("FINALIZED",result.path("lesson").path("attendanceState").asText());
+        assertEquals("ABSENT",result.path("items").get(1).path("statusCode").asText());
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM attendance_histories h JOIN attendances a ON a.attendance_id=h.attendance_id WHERE a.lesson_id=?",Integer.class,lesson));
+    }
+    @Test void authorizationCsrfAndEligibilityAreEnforced() throws Exception {
+        Client guest=new Client(); assertEquals(401,guest.call("GET","/api/auth/me",null,false).statusCode());
+        assertEquals(403,guest.call("POST","/api/auth/login","loginId=teacher-demo&password=wrong",false).statusCode());
+        assertEquals(401,guest.call("POST","/api/auth/login","loginId=teacher-demo&password=wrong",true).statusCode());
+        assertEquals(401,guest.call("POST","/api/auth/login","loginId=teacher-demo&password="+"x".repeat(200),true).statusCode());
+        assertEquals(403,a.call("GET",path("roster"),null,false).statusCode());
+        assertEquals(403,new Client().login("teacher-other").call("GET",path("roster"),null,false).statusCode());
+        String token=open().path("qrPayload").asText();
+        assertEquals(403,register(new Client().login("student-c"),token).statusCode());
+        assertEquals(403,a.call("POST","/api/student/attendances",Map.of("qrToken",token),false).statusCode());
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM attendances WHERE lesson_id=? AND registered_at IS NOT NULL",Integer.class,lesson));
+    }
+    @Test void oldQrAndExactExpiryAreRejected() throws Exception {
+        String old=open().path("qrPayload").asText();
+        var reissue=teacher.call("POST",path("open"),Map.of("expiresInSeconds",60),true);
+        assertEquals(200,reissue.statusCode());
+        String token=node(reissue).path("qrPayload").asText(); assertNotEquals(old,token);
+        assertEquals(410,register(a,old).statusCode());
+        clock.advance(60); assertEquals(410,register(a,token).statusCode());
+    }
+    @Test void automaticQrSharesOneTokenAndAcceptsPreviousUntilExactDeadline() throws Exception {
+        var input = new java.util.HashMap<>(rule());
+        input.put("expiresInSeconds",20);
+        String previous = node(teacher.call("POST",path("open"),input,true)).path("qrPayload").asText();
+        clock.advance(14);
+        assertEquals(previous,node(teacher.call("POST",path("qr/current"),null,true)).path("qrPayload").asText());
+        clock.advance(1);
+        String current = node(teacher.call("POST",path("qr/current"),null,true)).path("qrPayload").asText();
+        assertNotEquals(previous,current);
+        assertEquals(current,node(new Client().login("teacher-demo").call("POST",path("qr/current"),null,true)).path("qrPayload").asText());
+        clock.advance(4);
+        assertEquals(201,register(a,previous).statusCode());
+        clock.advance(1);
+        assertEquals(410,register(b,previous).statusCode());
+        assertEquals("QR_EXPIRED",jdbc.queryForObject("""
+            SELECT result_code FROM attendance_verification_logs
+            WHERE lesson_id=? AND attendance_id IS NULL
+            """,String.class,lesson));
+        teacher.call("POST",path("close"),null,true);
+        assertEquals(409,register(b,current).statusCode());
+        assertEquals(409,teacher.call("POST",path("qr/current"),null,true).statusCode());
+    }
+    @Test void guardPicksUpUntestedEntriesAndPreservesAttendanceWhenReviewed() throws Exception {
+        String token = open().path("qrPayload").asText();
+        assertEquals(201,register(a,token).statusCode());
+        assertEquals("NOT_CHECKED",roster().path("items").get(0).path("verification").path("state").asText());
+        verification.checkPending();
+        assertEquals("CLEAR",roster().path("items").get(0).path("verification").path("state").asText());
+        assertEquals(204,a.call("POST","/api/auth/logout",null,true).statusCode());
+        a.login("student-b");
+        assertEquals(201,register(a,token).statusCode());
+        verification.checkPending();
+        var items = roster().path("items");
+        assertEquals("REVIEW_REQUIRED",items.get(0).path("verification").path("state").asText());
+        assertEquals("REVIEW_REQUIRED",items.get(1).path("verification").path("state").asText());
+        String path = "/api/teacher/attendances/"+items.get(0).path("attendanceId").asText()+"/verify";
+        assertEquals(403,a.call("POST", path, Map.of("reason","本人確認"),true).statusCode());
+        assertEquals(403,new Client().login("teacher-other").call("POST",path,Map.of("reason","本人確認"),true).statusCode());
+        assertEquals(200,teacher.call("POST",path,Map.of("reason","座席で本人に確認"),true).statusCode());
+        verification.checkPending();
+        var reviewed = roster().path("items").get(0);
+        assertEquals(items.get(0).path("statusCode"),reviewed.path("statusCode"));
+        assertEquals(items.get(0).path("registeredAt"),reviewed.path("registeredAt"));
+        assertEquals("VERIFIED",reviewed.path("verification").path("state").asText());
+        assertEquals("座席で本人に確認",reviewed.path("verification").path("reviewReason").asText());
+        assertEquals(409,teacher.call("POST",path,Map.of("reason","繰り返し"),true).statusCode());
+    }
+    @Test void simultaneousRegistrationStoresOneRow() throws Exception {
+        String token=open().path("qrPayload").asText();
+        var one=CompletableFuture.supplyAsync(()->{try{return register(a,token).statusCode();}catch(Exception e){throw new RuntimeException(e);}});
+        var two=CompletableFuture.supplyAsync(()->{try{return register(a,token).statusCode();}catch(Exception e){throw new RuntimeException(e);}});
+        assertEquals(java.util.Set.of(201,409),java.util.Set.of(one.join(),two.join()));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM attendances WHERE lesson_id=? AND registered_at IS NOT NULL",Integer.class,lesson));
+    }
+    @Test void criteriaAndTransitionsAreLocked() throws Exception {
+        assertEquals(409,teacher.call("POST",path("finalize"),null,true).statusCode());
+        assertEquals(409,teacher.call("POST",path("close"),null,true).statusCode());
+        open(); assertEquals(409,teacher.call("POST",path("open"),rule(),true).statusCode());
+        assertEquals(409,teacher.call("POST",path("finalize"),null,true).statusCode());
+    }
+    @Test void exactLateBoundaryUsesServerTime() throws Exception {
+        String token=open().path("qrPayload").asText(); clock.advance(20);
+        var r=register(a,token); assertEquals(201,r.statusCode()); assertTrue(node(r).path("isLate").asBoolean());
+    }
+    @Test void correctionsAreAuditedAndInitialTimeIsImmutable() throws Exception {
+        String token=open().path("qrPayload").asText(); assertEquals(201,register(a,token).statusCode());
+        JsonNode student=roster().path("items").get(0); String aid=student.path("attendanceId").asText();
+        String original=student.path("registeredAt").asText();
+        Map<String,Object> correction=Map.of("statusCode","PRESENT","isLate",false,"isEarlyLeave",true,"reason","教員が本人に確認","leftAt",BASE.toString(),"remarks","本人の退出を確認","version",student.path("version").asInt());
+        assertEquals(200,teacher.call("PATCH","/api/teacher/attendances/"+aid,correction,true).statusCode());
+        assertEquals(409,teacher.call("PATCH","/api/teacher/attendances/"+aid,correction,true).statusCode());
+        var forged=new java.util.HashMap<>(correction);forged.put("version",student.path("version").asInt()+1);forged.put("registeredAt",BASE.minusSeconds(500).toString());
+        assertEquals(400,teacher.call("PATCH","/api/teacher/attendances/"+aid,forged,true).statusCode());
+        assertEquals(original,roster().path("items").get(0).path("registeredAt").asText());
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM attendance_histories WHERE attendance_id=?",Integer.class,Long.parseLong(aid)));
+        var invalid=new java.util.HashMap<>(correction);invalid.put("reason","");
+        assertEquals(400,teacher.call("PATCH","/api/teacher/attendances/"+aid,invalid,true).statusCode());
+    }
+    @Test void disabledAccountCannotUseExistingSession() throws Exception {
+        try {
+            jdbc.update("UPDATE users SET is_active=false WHERE login_id='student-a'");
+            assertEquals(401,a.call("GET","/api/student/lessons?date=2026-10-20",null,false).statusCode());
+        } finally { jdbc.update("UPDATE users SET is_active=true WHERE login_id='student-a'"); }
+    }
+
+    @Test void correctionContractValidatesEarlyLeaveAndNullImmutableField() throws Exception {
+        open();var item=roster().path("items").get(1);String aid=item.path("attendanceId").asText();
+        var request=new java.util.HashMap<String,Object>();request.put("statusCode","PRESENT");request.put("isLate",true);request.put("isEarlyLeave",true);request.put("reason","本人確認");request.put("version",0);
+        assertEquals(400,teacher.call("PATCH","/api/teacher/attendances/"+aid,request,true).statusCode());
+        clock.advance(120);request.put("leftAt",BASE.plusSeconds(30).toString());request.put("remarks","事後に到着と退出を確認");
+        assertEquals(200,teacher.call("PATCH","/api/teacher/attendances/"+aid,request,true).statusCode());
+        var row=roster().path("items").get(1);assertEquals(BASE.plusSeconds(120),Instant.parse(row.path("registeredAt").asText()));assertEquals("事後に到着と退出を確認",row.path("remarks").asText());
+        request.put("version",1);request.put("remarks","再確認した備考");assertEquals(200,teacher.call("PATCH","/api/teacher/attendances/"+aid,request,true).statusCode());
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM attendance_histories WHERE attendance_id=?",Integer.class,Long.parseLong(aid)));
+        request.put("version",2);request.put("registeredAt",null);var rejected=teacher.call("PATCH","/api/teacher/attendances/"+aid,request,true);assertEquals(400,rejected.statusCode());assertEquals("REGISTERED_AT_IMMUTABLE",node(rejected).path("code").asText());
+    }
+    @Test void earlyDepartureAtThirtyMinutesPreservesFactsAndChangesTheClassification() throws Exception {
+        var token=open().path("qrPayload").asText();
+        clock.advance(20);
+        String registered=node(register(a,token)).path("registeredAt").asText();
+        var aid=roster().path("items").get(0).path("attendanceId").asText();
+        assertEquals(BASE.plusSeconds(1800),Instant.parse(roster().path("lesson").path("earlyLeaveBeforeAt").asText()));
+        clock.advance(1800);
+        var request=new java.util.HashMap<String,Object>(Map.of(
+            "statusCode","PRESENT","isLate",true,"isEarlyLeave",true,"reason","退出時刻を確認","version",1,
+            "leftAt",BASE.plusSeconds(1799).toString()));
+        String endpoint="/api/teacher/attendances/"+aid;
+        var beforeBoundary=teacher.call("PATCH",endpoint,request,true);
+        assertEquals(200,beforeBoundary.statusCode(),beforeBoundary.body());
+        var absent=node(beforeBoundary).path("items").get(0);
+        assertEquals("ABSENT",absent.path("statusCode").asText());
+        assertTrue(absent.path("isEarlyLeave").asBoolean());
+        assertEquals(registered,absent.path("registeredAt").asText());
+        assertEquals(BASE.plusSeconds(1799),Instant.parse(absent.path("leftAt").asText()));
+        request.put("version",2);request.put("leftAt",BASE.plusSeconds(1800).toString());
+        var atBoundary=teacher.call("PATCH",endpoint,request,true);
+        assertEquals(200,atBoundary.statusCode(),atBoundary.body());
+        var late=node(atBoundary).path("items").get(0);
+        assertEquals("PRESENT",late.path("statusCode").asText());
+        assertTrue(late.path("isLate").asBoolean());assertTrue(late.path("isEarlyLeave").asBoolean());
+        assertEquals(registered,late.path("registeredAt").asText());
+    }
+    @Test void pendingCorrectionKeepsOriginalTimeAndCannotReopenFinalizedRecord() throws Exception {
+        var token=open().path("qrPayload").asText();register(a,token);var row=roster().path("items").get(0);String aid=row.path("attendanceId").asText(),initial=row.path("registeredAt").asText();
+        var r=Map.of("statusCode","PENDING","isLate",false,"isEarlyLeave",false,"reason","確認のため未確認へ戻す","version",1);
+        assertEquals(200,teacher.call("PATCH","/api/teacher/attendances/"+aid,r,true).statusCode());assertEquals(initial,roster().path("items").get(0).path("registeredAt").asText());
+        teacher.call("POST",path("close"),null,true);teacher.call("POST",path("finalize"),null,true);
+        var r2=new java.util.HashMap<>(r);r2.put("version",3);assertEquals(409,teacher.call("PATCH","/api/teacher/attendances/"+aid,r2,true).statusCode());
+    }
+    @Test void ruleFieldsAreReturnedAndPresenceIncludingNullLocksReissue() throws Exception {
+        open();var l=roster().path("lesson");assertEquals(BASE,Instant.parse(l.path("attendanceBaseAt").asText()));assertEquals("検証用の初期基準",l.path("attendanceRuleNote").asText());assertFalse(l.path("ruleSetByName").asText().isBlank());
+        var r=new java.util.HashMap<String,Object>();r.put("expiresInSeconds",60);r.put("attendanceBaseAt",null);
+        assertEquals(409,teacher.call("POST",path("open"),r,true).statusCode());
+    }
+    @Test void initialRulesRequireTtlAndSameDay() throws Exception {
+        var r=new java.util.HashMap<>(rule());r.remove("expiresInSeconds");assertEquals(400,teacher.call("POST",path("open"),r,true).statusCode());
+        r=new java.util.HashMap<>(rule());r.put("attendanceBaseAt",BASE.minusSeconds(86400).toString());assertEquals(400,teacher.call("POST",path("open"),r,true).statusCode());
+        r=new java.util.HashMap<>(rule());r.put("earlyLeaveBeforeAt",BASE.minusSeconds(20).toString());assertEquals(400,teacher.call("POST",path("open"),r,true).statusCode());
+    }
+    @Test void reportsEnforceOwnershipAndAuditScope() throws Exception {
+        open();var row=roster().path("items").get(0);String aid=row.path("attendanceId").asText();String course=roster().path("lesson").path("courseId").asText();
+        teacher.call("PATCH","/api/teacher/attendances/"+aid,Map.of("statusCode","APPROVED_ABSENCE","isLate",false,"isEarlyLeave",false,"reason","申請を確認","version",0,"remarks","承認済み申請"),true);
+        var mine=a.call("GET","/api/student/attendances?courseId="+course,null,false);assertEquals(200,mine.statusCode());assertFalse(mine.body().contains("検証用 学生B"));assertFalse(mine.body().contains("studentNo"));
+        assertEquals(403,a.call("GET","/api/teacher/attendances/"+aid+"/history",null,false).statusCode());
+        assertEquals(403,new Client().login("teacher-other").call("GET","/api/teacher/attendances/"+aid+"/history",null,false).statusCode());
+        var audit=teacher.call("GET","/api/teacher/attendances/"+aid+"/history",null,false);assertEquals(200,audit.statusCode());assertTrue(audit.body().contains("承認済み申請"));assertEquals("PENDING",node(audit).path("items").get(0).path("beforeValues").path("status_code").asText());
+        var summary=a.call("GET","/api/student/courses/"+course+"/summary",null,false);assertEquals(200,summary.statusCode());assertTrue(node(summary).path("remainingFullAbsences").isNull());assertEquals("NOT_FINALIZED",node(summary).path("eligibility").asText());
+        assertEquals(403,new Client().login("student-c").call("GET","/api/student/courses/"+course+"/summary",null,false).statusCode());
+    }
+    @Test void adminCreatesAccountsWithoutReturningCredentialsAndRejectsPrivilegeEscalation() throws Exception {
+        Client admin=new Client().login("admin-demo");String suffix=java.util.UUID.randomUUID().toString().substring(0,8);
+        var r=admin.call("POST","/api/admin/students",Map.of("studentNo","N"+suffix,"displayName","追加テスト学生","loginId","user-"+suffix,"password","Fixture-only-password-987!","studentState","ENROLLED","isActive",true),true);
+        assertEquals(201,r.statusCode(),r.body());assertFalse(r.body().contains("password"));assertFalse(r.body().contains("Fixture-only"));String id=node(r).path("id").asText();String etag=node(r).path("etag").asText();
+        assertEquals(200,admin.call("PATCH","/api/admin/students/"+id,Map.of("etag",etag,"isActive",false),true).statusCode());
+        assertEquals(409,admin.call("PATCH","/api/admin/students/"+id,Map.of("etag",etag,"isActive",true),true).statusCode());
+        assertEquals(403,a.call("GET","/api/admin/students",null,false).statusCode());assertEquals(403,teacher.call("POST","/api/admin/subjects",Map.of(),true).statusCode());
+        assertFalse(admin.call("GET","/api/admin/students",null,false).body().contains("password"));
+    }
+    @Test void adminSubjectValidatesReferencesDuplicatesAndNumericBounds() throws Exception {
+        Client admin=new Client().login("admin-demo");String suffix=java.util.UUID.randomUUID().toString().substring(0,8);String type=jdbc.queryForObject("SELECT subject_type_id::text FROM subject_types ORDER BY subject_type_id LIMIT 1",String.class);
+        var req=Map.of("subjectCode","S"+suffix,"subjectName","科目追加検証","subjectTypeId",type,"isActive",true);
+        var r=admin.call("POST","/api/admin/subjects",req,true);assertEquals(201,r.statusCode(),r.body());assertEquals(409,admin.call("POST","/api/admin/subjects",req,true).statusCode());
+        var invalid=new java.util.HashMap<>(req);invalid.put("subjectCode","X"+suffix);invalid.put("subjectTypeId","999999999");assertEquals(400,admin.call("POST","/api/admin/subjects",invalid,true).statusCode());
+        assertEquals(400,admin.call("POST","/api/admin/subject-types",Map.of("typeName","型"+suffix,"requiredNumerator",4,"requiredDenominator",3),true).statusCode());
+        assertEquals(400,admin.call("GET","/api/admin/subjects?page=0",null,false).statusCode());assertEquals(404,admin.call("GET","/api/admin/users",null,false).statusCode());
+    }
+    @Test void layoutsKeepHistoryAndAssignmentsLockAtReceptionStart() throws Exception {
+        Client admin=new Client().login("admin-demo");String suffix=java.util.UUID.randomUUID().toString().substring(0,8);
+        var room=node(admin.call("POST","/api/admin/classrooms",Map.of("classroomName","教室"+suffix,"isActive",true),true));String classroom=room.path("id").asText();
+        var layout=admin.call("POST","/api/admin/classrooms/"+classroom+"/layouts",Map.of("rows",1,"columns",2),true);assertEquals(201,layout.statusCode(),layout.body());
+        var version = node(admin.call("GET", "/api/admin/classrooms/" + classroom + "/layouts", null, false))
+            .path("items").get(0);
+        assertEquals(1, version.path("rowCount").asInt());
+        assertEquals(2, version.path("columnCount").asInt());
+        assertEquals(2, version.path("seatCount").asInt());
+        var l=node(admin.call("GET","/api/admin/lessons/"+lesson,null,false));var update=admin.call("PATCH","/api/admin/lessons/"+lesson,Map.of("etag",l.path("etag").asText(),"classroomId",classroom,"seatLayoutVersion",1),true);assertEquals(200,update.statusCode(),update.body());
+        var view=node(admin.call("GET","/api/admin/lessons/"+lesson+"/seats",null,false));String seat=view.path("seats").get(0).path("seatId").asText();String student=view.path("unassigned").get(0).path("studentId").asText();
+        assertEquals(200,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",Map.of("items",java.util.List.of(Map.of("studentId",student,"seatId",seat))),true).statusCode());
+        var duplicate=Map.of("items",java.util.List.of(Map.of("studentId",student,"seatId",seat),Map.of("studentId",view.path("unassigned").get(1).path("studentId").asText(),"seatId",seat)));
+        assertEquals(409,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",duplicate,true).statusCode());
+        admin.call("POST","/api/admin/classrooms/"+classroom+"/layouts",Map.of("rows",2,"columns",2),true);
+        assertEquals(2,node(teacher.call("GET",path("seats"),null,false)).path("seats").size());
+        open();assertEquals(409,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",Map.of("items",java.util.List.of()),true).statusCode());assertEquals(403,a.call("GET",path("seats"),null,false).statusCode());
+    }
+
+    @Test void periodTermAndZeroNumeratorHaveValidCreateAndUpdateContracts() throws Exception {
+        Client admin=new Client().login("admin-demo");String suffix=java.util.UUID.randomUUID().toString().substring(0,7);
+        var type=admin.call("POST","/api/admin/subject-types",Map.of("typeName","任意"+suffix,"requiredNumerator",0,"requiredDenominator",3),true);assertEquals(201,type.statusCode(),type.body());
+        String id=node(type).path("id").asText(),etag=node(type).path("etag").asText();var changed=admin.call("PATCH","/api/admin/subject-types/"+id,Map.of("etag",etag,"requiredNumerator",2),true);assertEquals(200,changed.statusCode(),changed.body());
+        assertEquals(400,admin.call("POST","/api/admin/academic-terms",Map.of("academicYear",2026,"termName",suffix,"startsOn","2026-12-31","endsOn","2026-01-01"),true).statusCode());
+        int period=jdbc.queryForObject("SELECT COALESCE(max(period_no),0)+1 FROM periods",Integer.class);
+        var created=admin.call("POST","/api/admin/periods",Map.of("periodNo",period,"startTime","10:00","endTime","10:50"),true);assertEquals(201,created.statusCode(),created.body());
+        var updated=admin.call("PATCH","/api/admin/periods/"+period,Map.of("etag",node(created).path("etag").asText(),"endTime","11:00"),true);assertEquals(200,updated.statusCode(),updated.body());
+        assertEquals(400,admin.call("PATCH","/api/admin/periods/"+period,Map.of("etag",node(updated).path("etag").asText(),"endTime","09:00"),true).statusCode());
+    }
+    @Test void courseTargetChangeIsRejectedAfterReceptionStart() throws Exception {
+        open();Client admin=new Client().login("admin-demo");String course=roster().path("lesson").path("courseId").asText();String student=roster().path("items").get(0).path("studentId").asText();
+        var rows=node(admin.call("GET","/api/admin/course-students?pageSize=200",null,false)).path("items");JsonNode target=null;for(JsonNode row:rows)if(row.path("courseId").asText().equals(course)&&row.path("studentId").asText().equals(student))target=row;assertNotNull(target);
+        assertEquals(409,admin.call("PATCH","/api/admin/course-students/"+target.path("id").asText(),Map.of("etag",target.path("etag").asText(),"validUntil","2026-10-20","reason","期間変更の検証"),true).statusCode());
+        var c=node(admin.call("GET","/api/admin/courses/"+course,null,false));assertEquals(409,admin.call("PATCH","/api/admin/courses/"+course,Map.of("etag",c.path("etag").asText(),"requiredNumerator",1),true).statusCode());
+        var updatedCourse=admin.call("PATCH","/api/admin/courses/"+course,Map.of("etag",c.path("etag").asText(),"plannedTotalPeriods",c.path("plannedTotalPeriods").asInt()+1),true);assertEquals(200,updatedCourse.statusCode(),updatedCourse.body());
+        var restoredCourse=admin.call("PATCH","/api/admin/courses/"+course,Map.of("etag",node(updatedCourse).path("etag").asText(),"plannedTotalPeriods",c.path("plannedTotalPeriods").asInt()),true);assertEquals(200,restoredCourse.statusCode());
+        var memberships=node(admin.call("GET","/api/admin/class-memberships?pageSize=200",null,false)).path("items");
+        for(JsonNode membership:memberships)if(membership.path("studentId").asText().equals(student)){assertEquals(409,admin.call("PATCH","/api/admin/class-memberships/"+membership.path("id").asText(),Map.of("etag",membership.path("etag").asText(),"attendanceNo",99),true).statusCode());break;}
+        var l=node(admin.call("GET","/api/admin/lessons/"+lesson,null,false));assertEquals(409,admin.call("PATCH","/api/admin/lessons/"+lesson,Map.of("etag",l.path("etag").asText(),"deliveryMode","ONLINE"),true).statusCode());
+    }
+    @Test void overlappingMembershipsRejectAndRollbackEntireTransaction() throws Exception {
+        Client admin=new Client().login("admin-demo");String suffix=java.util.UUID.randomUUID().toString().substring(0,8);
+        var room=node(admin.call("POST","/api/admin/classes",Map.of("academicYear",2026,"className","所属"+suffix,"grade",1,"isActive",true),true));
+        var student=node(admin.call("POST","/api/admin/students",Map.of("studentNo","M"+suffix,"displayName","所属検証","loginId","m-"+suffix,"password","Membership-fixture-123!","studentState","ENROLLED","isActive",true),true));
+        var row=Map.of("studentId",student.path("id").asText(),"classId",room.path("id").asText(),"attendanceNo",1,"validFrom","2026-01-01","validUntil","2026-06-01");
+        assertEquals(201,admin.call("POST","/api/admin/class-memberships",row,true).statusCode());var adjacent=new java.util.HashMap<>(row);adjacent.put("validFrom","2026-06-01");adjacent.put("validUntil","2027-01-01");assertEquals(201,admin.call("POST","/api/admin/class-memberships",adjacent,true).statusCode());
+        var overlap=new java.util.HashMap<>(row);overlap.put("validFrom","2026-05-31");overlap.put("validUntil","2026-12-31");assertEquals(409,admin.call("POST","/api/admin/class-memberships",overlap,true).statusCode());assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM class_memberships WHERE student_id=?",Integer.class,Long.parseLong(student.path("id").asText())));
+        assertEquals(2,node(admin.call("GET","/api/admin/class-memberships?q=M"+suffix,null,false)).path("total").asInt());
+    }
+}

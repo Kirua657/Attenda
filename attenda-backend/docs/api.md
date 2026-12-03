@@ -1,0 +1,95 @@
+# 実装済みAPI
+
+APIのIDは文字列、日時はオフセット付きISO形式、表示は日本時間です。GETの応答はキャッシュせず、本人情報とQRトークンをログへ出しません。
+
+| メソッド | パス | 権限と応答 |
+| --- | --- | --- |
+| GET | /api/health | 未ログイン可。status=ok, db=1 |
+| GET | /api/auth/csrf | 未ログイン可。token, headerName |
+| POST | /api/auth/login | form形式のloginId,password。成功200、失敗401 |
+| GET | /api/auth/me | userId,displayName,role,studentId,teacherId |
+| POST | /api/auth/logout | 成功204 |
+| GET | /api/student/lessons?date=YYYY-MM-DD | 本人の当日の授業。items配列 |
+| POST | /api/student/attendances | 本文qrTokenのみ。成功201 |
+| GET | /api/teacher/lessons?date=YYYY-MM-DD | 担当教員の授業。管理者は全対象。items配列 |
+| GET | /api/teacher/lessons/{id}/roster | 担当教員または管理者。lessonとitems配列 |
+| POST | /api/teacher/lessons/{id}/open | 初回開始またはOPEN中のQR再発行 |
+| POST | /api/teacher/lessons/{id}/qr/current | 受付中のQR取得と15秒経過後の自動更新 |
+| POST | /api/teacher/attendances/{id}/verify | 要確認の登録を理由付きで確認済みにする |
+| POST | /api/teacher/lessons/{id}/close | OPENからCLOSEDへ。lessonとitems |
+| POST | /api/teacher/lessons/{id}/finalize | CLOSEDからFINALIZEDへ。lessonとitems |
+| PATCH | /api/teacher/attendances/{id} | 理由付き訂正。lessonとitems |
+| GET | /api/admin/overview | 管理者のみ。studentCount,courseCount,lessonCount |
+
+date省略時は日本時間の今日です。授業の共通項目はフロントのsrc/types/attendance.tsとバックのAttendanceDtos.Lessonを参照します。学生用の一覧に他学生の名前や出席は含めません。
+
+## CSRFとログイン
+
+更新前にGET /api/auth/csrfからtokenとheaderNameを取得し、そのヘッダーでPOST/PATCHを送ります。Cookieも毎回送信します。ログイン成功とログアウトでCSRFが更新されるため、フロントの共通関数は更新要求ごとに取り直します。JWTやlocalStorageによる認証へ変更しません。
+
+## 受付開始
+
+初回はexpiresInSeconds（15～300、必須）、attendanceBaseAt、lateAfterAt、reasonを指定し、absentAfterAtは任意です。遅刻境界は基準時刻以降かつ授業終了より前にします。早退の境界は基準時刻から30分で計算します。旧クライアントの初回earlyLeaveBeforeAtを受理しても境界は上書きされません。
+
+開始時に基準・設定理由・設定者・サーバー時刻を同時保存し、対象学生のPENDING行を作ります。QRの応答はlessonId,attendanceState,qrPayload,expiresAt,validForMs,refreshAfterMsです。時刻の判定にはサーバー時刻を使います。QRの元値はレスポンスと表示用のメモリーにのみ置き、DBには照合用ハッシュと表示復元用の値を保存します。
+
+教員画面は20秒有効のQRを要求し、`refreshAfterMs`後に現在のQRを取得します。同じ更新枠では別タブやページ再読込でも同じ値です。自動更新後は古いQRも元の期限まで、かつ最大5秒有効です。手動再発行ではexpiresInSecondsだけを送り、基準項目を送ると409 RULE_LOCKEDです。手動再発行や受付終了で古いQRはすべて失効します。
+
+名簿の各学生には、QR受付を検査した場合に`verification`を返します。未検査はNOT_CHECKED、判定材料なしはUNAVAILABLE、検知なしはCLEAR、要確認はREVIEW_REQUIRED、教員確認済みはVERIFIEDです。担当教員または管理者が`verify`へ`reason`を送り、確認者・日時・理由を記録します。確認操作による出席状態・初回登録時刻の変更はありません。
+
+## 出席登録と訂正
+
+登録者のIDはセッションから決めます。qrTokenが有効で、授業がOPENかつ本人がその日の対象者であることを確認します。期限はopenedAt <= 現在 < expiresAtです。登録時刻はロック取得後にサーバーのClockから採時します。同じ学生・授業は一度だけ登録できます。
+
+訂正はstatusCode,isLate,isEarlyLeave,leftAt,remarks,reason,versionを送ります。区分はPENDING/PRESENT/ABSENT/APPROVED_ABSENCE/SPECIAL_ABSENCE。FINALIZEDへのPENDING指定は禁止です。早退trueではleftAt必須です。遅刻・早退はPRESENTでのみ設定します。registeredAtキーを含む変更はnullでも400 REGISTERED_AT_IMMUTABLEです。leftAtは基準時刻から授業終了までの確認済み時刻とし、QR由来の場合のみregisteredAt以降も必要です。事後の初回手動登録は操作時刻を保存し、本人の到着・退出の補足はremarksへ記録します。出席更新とattendance_historiesへの変更前後・理由・操作者・日時の追加は同じトランザクションです。
+
+## 共通エラー
+
+基本形式はcode,message,fieldErrorsです。400は入力不正、401は未ログイン・利用停止、403は権限/CSRF/対象外、404は対象なし、409は状態や更新の競合、410はQR失効・期限切れです。
+
+代表コードはINVALID_INPUT、UNAUTHENTICATED、ACCOUNT_DISABLED、FORBIDDEN_OR_CSRF、NOT_ELIGIBLE、ALREADY_REGISTERED、ATTENDANCE_CLOSED、QR_EXPIRED、RULE_LOCKED、STALE_VERSION、REGISTERED_AT_IMMUTABLEです。更新を自動で再送せず、画面を再取得して保存結果を確認します。
+
+履歴・集計・座席・管理CRUDは下記の追加APIを使用します。
+
+認証とCSRFの実装は[Spring Securityの公式資料](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)を参照しています。
+
+## 追加API v1.2（2026-12-02）
+
+| メソッド | パス | 内容 |
+| --- | --- | --- |
+| GET | /api/student/courses | 本人の対象科目、学期、担当、クラス。items |
+| GET | /api/student/courses/{courseId}/summary | 本人の科目別集計 |
+| GET | /api/student/attendances | 本人の履歴。courseId,from,until,page,pageSizeで検索 |
+| GET | /api/teacher/courses | 主担当の科目。管理者は全対象 |
+| GET | /api/teacher/courses/{courseId}/students | 科目の対象学生 |
+| GET | /api/teacher/courses/{courseId}/students/{studentId}/summary | 担当科目内の学生集計 |
+| GET | /api/teacher/attendances | 担当授業の履歴。courseId,studentId,from,until,page,pageSize |
+| GET | /api/teacher/attendances/{attendanceId}/history | 変更前後、理由、変更者、日時。items |
+| GET | /api/teacher/lessons/{lessonId}/seats | 当日の配置版、座席、対象学生、未割当 |
+| GET | /api/admin/resources | 管理入力の許可項目・型・参照先・数値境界 |
+| GET/POST | /api/admin/{resource} | 一覧・新規登録。作成は201 |
+| GET/PATCH | /api/admin/{resource}/{id} | 取得・部分更新 |
+| POST | /api/admin/course-students/from-class | クラスから一括追加。既存指定を保持。added,skipped |
+| GET/POST | /api/admin/classrooms/{id}/layouts | 配置版一覧・行列から新版作成 |
+| GET | /api/admin/lessons/{id}/seats | 管理者の当日座席確認 |
+| PUT | /api/admin/lessons/{id}/seat-assignments | items:[{studentId,seatId}]で集合を置換。開始前だけ |
+
+管理resourceはstudents,teachers,classes,academic-terms,subject-types,subjects,courses,periods,timetables,class-memberships,course-students,classrooms,lessonsに限定します。
+一覧はitems,total,page,pageSize。pageは1から、pageSizeは1〜200、qは100文字以下です。from/until検索は両端の日付を含みます。
+保存項目と表示名は/api/admin/resourcesを契約の正本とします。IDは文字列、件数・時限・配置版は数値です。
+管理更新はGETで返ったetagをPATCHに指定し、不一致は409 STALE_VERSIONです。任意のテーブルや列名は指定できません。
+アカウント作成時のpasswordは12文字以上・UTF-8で72バイト以内。passwordHashや入力passwordは保存応答と一覧へ含めません。
+物理削除は提供しません。アカウント等はisActive=false、期間データはvalidUntilで終了します。
+
+### 集計の応答
+
+currentRateは確定HELD分の卒研版の現在率です。分母0はnullです。計算の前提はforecastAssumptionsに含めます。
+rawAbsentCountは早退による欠課を含みます。lateEquivalentCountは通常の遅刻と遅刻扱いの早退を同一時限1回まで合算した値です。lateRemainderはその合計の端数です。earlyLeaveCountは早退の記録数、earlyLeaveAbsenceCountはそのうち欠課扱いの時限数です。互換用のearlyLeaveRemainderは0です。
+remainingFullAbsencesはmin(R,max(0,Q))です。予定が全件そろい、休講・補講・対象期間・過去の確定に未決がなければ卒研版の見込みを返します。ATTENDA_DEVELOPMENT_FORECAST=falseを指定すると非表示になります。
+eligibilityは常にNOT_FINALIZEDです。詳しい計算条件は[卒研版の出席判定と集計](attendance-rules.md)にあります。
+
+### 追加の保護とエラー
+
+RULE_LOCKED、ROSTER_LOCKED、MEMBERSHIP_LOCKED、SEATS_LOCKED、SEAT_DUPLICATE、MAKEUP_DUPLICATE、MAKEUP_LINKED、MEMBERSHIP_OVERLAP、COURSE_OPENを返します。
+基本は409、通常の必須・形式・期間・参照先は400、未ログイン401、権限403、存在しない対象404です。
+初回openは対象授業日の日本時間内でbase<=late<end、早退境界はbase以上end以下。再発行では期限以外のキーをnullで含めてもRULE_LOCKEDです。

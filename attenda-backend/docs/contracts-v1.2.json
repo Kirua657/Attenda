@@ -1,0 +1,243 @@
+{
+  "version": "1.2",
+  "revisedOn": "2026-11-30",
+  "status": "実装用設計 現行コードの動作は実装担当が照合する",
+  "initialOpen": {
+    "method": "POST",
+    "path": "/api/teacher/lessons/{lessonId}/open",
+    "state": "NOT_STARTED",
+    "request": {
+      "expiresInSeconds": 60,
+      "attendanceBaseAt": "2026-11-30T09:10:00+09:00",
+      "lateAfterAt": "2026-11-30T09:15:00+09:00",
+      "absentAfterAt": null,
+      "earlyLeaveBeforeAt": null,
+      "reason": "教員遅延のため開始基準を確認"
+    },
+    "required": [
+      "expiresInSeconds",
+      "attendanceBaseAt",
+      "lateAfterAt",
+      "reason"
+    ],
+    "nullable": [
+      "absentAfterAt",
+      "earlyLeaveBeforeAt"
+    ],
+    "save": [
+      "lessons.attendance_base_at",
+      "lessons.late_after_at",
+      "lessons.absent_after_at",
+      "lessons.early_leave_before_at",
+      "lessons.attendance_rule_note",
+      "lessons.attendance_rule_set_by_user_id",
+      "lessons.attendance_rule_set_at"
+    ],
+    "validation": [
+      "基準と遅刻境界は対象の授業日内でattendanceBaseAt <= lateAfterAt < endsAt",
+      "absentAfterAt指定時はlateAfterAt <= absentAfterAt <= endsAt",
+      "earlyLeaveBeforeAt指定時はattendanceBaseAt <= earlyLeaveBeforeAt <= endsAt",
+      "理由は空白不可 255文字以下 期限秒数は15以上300以下",
+      "設定者と設定日時はサーバーが設定し 開始状態と同じトランザクションで保存"
+    ]
+  },
+  "reissue": {
+    "method": "POST",
+    "path": "/api/teacher/lessons/{lessonId}/open",
+    "state": "OPEN",
+    "request": {
+      "expiresInSeconds": 60
+    },
+    "forbiddenFields": [
+      "attendanceBaseAt",
+      "lateAfterAt",
+      "absentAfterAt",
+      "earlyLeaveBeforeAt",
+      "reason"
+    ],
+    "rejection": "409 RULE_LOCKED",
+    "rule": "旧QR失効と新QR作成を一括保存 基準情報を変更しない"
+  },
+  "manualCorrection": {
+    "method": "PATCH",
+    "path": "/api/teacher/attendances/{attendanceId}",
+    "request": {
+      "statusCode": "PRESENT",
+      "isLate": true,
+      "isEarlyLeave": true,
+      "leftAt": "2026-11-30T09:45:00+09:00",
+      "remarks": "教員が本人の到着と退出を確認",
+      "reason": "本人確認に基づき出席状態を訂正",
+      "version": 0
+    },
+    "readOnly": [
+      "registeredAt",
+      "registrationMethod",
+      "qrSessionId"
+    ],
+    "rule": "registeredAtを含む訂正入力は400 REGISTERED_AT_IMMUTABLEで拒否。初回手動登録だけサーバー現在時刻を設定し、以後保持する。PENDINGへの訂正でも既存の原時刻を消さない。確認した到着時刻はremarksへ記録。remarksと区分等の変更前後を履歴へ同時保存。",
+    "required": [
+      "statusCode",
+      "isLate",
+      "isEarlyLeave",
+      "reason",
+      "version"
+    ],
+    "optional": [
+      "leftAt",
+      "remarks"
+    ],
+    "combinations": "PRESENTのみ遅刻早退を許可し両立可。早退trueはleftAt必須。PENDING/ABSENT/APPROVED_ABSENCE/SPECIAL_ABSENCEの両フラグはfalse。FINALIZEDにPENDINGは不可。",
+    "leftAtValidation": "基準時刻 <= leftAt <= 授業終了時刻。QR由来ではleftAt >= registeredAtも必要。事後の初回手動登録は記録時刻が退出後になり得るため、registeredAtとの前後だけで拒否せず、本人確認内容をremarksへ記録する。"
+  },
+  "summary": {
+    "studentPath": "/api/student/courses/{courseId}/summary",
+    "teacherPath": "/api/teacher/courses/{courseId}/students/{studentId}/summary",
+    "readyExample": {
+      "courseId": "11",
+      "plannedTotalPeriods": 30,
+      "finalizedPeriods": 15,
+      "effectivePeriods": 15,
+      "plannedEffectivePeriods": 30,
+      "finalizedEffectivePeriods": 15,
+      "rawAbsentCount": 2,
+      "lateCount": 5,
+      "earlyLeaveCount": 4,
+      "requiredAttendancePeriods": 20,
+      "absenceLimit": 10,
+      "convertedAbsentCount": 4,
+      "absenceBudget": 6,
+      "remainingTargetPeriods": 15,
+      "remainingFullAbsences": 6,
+      "lateRemainder": 2,
+      "earlyLeaveRemainder": 1,
+      "currentRate": 73.333333,
+      "forecastState": "READY",
+      "calculationState": "DEVELOPMENT_RULES",
+      "eligibility": "NOT_FINALIZED",
+      "forecastAssumptions": [
+        "今後の対象授業が予定どおり実施",
+        "追加の遅刻・早退と除外なし",
+        "開発用仮ルールを注入した検算"
+      ]
+    },
+    "unknownExample": {
+      "courseId": "11",
+      "plannedTotalPeriods": 30,
+      "finalizedPeriods": 15,
+      "effectivePeriods": 15,
+      "plannedEffectivePeriods": 30,
+      "finalizedEffectivePeriods": 15,
+      "rawAbsentCount": 2,
+      "lateCount": 5,
+      "earlyLeaveCount": 4,
+      "requiredAttendancePeriods": 20,
+      "absenceLimit": 10,
+      "convertedAbsentCount": 4,
+      "absenceBudget": null,
+      "remainingTargetPeriods": 15,
+      "remainingFullAbsences": null,
+      "lateRemainder": 2,
+      "earlyLeaveRemainder": 1,
+      "currentRate": 73.333333,
+      "forecastState": "RULES_UNCONFIRMED",
+      "calculationState": "RULES_UNCONFIRMED",
+      "eligibility": "NOT_FINALIZED",
+      "forecastAssumptions": [
+        "学校規則は未採用のため見込みを確定しない"
+      ]
+    },
+    "forecastStates": [
+      "READY",
+      "RULES_UNCONFIRMED",
+      "PLAN_INCOMPLETE",
+      "PLAN_UNDECIDED",
+      "MAKEUP_UNRESOLVED",
+      "TARGET_UNCONFIRMED",
+      "PAST_NOT_FINALIZED"
+    ],
+    "formula": "B=P-ceil(P*n/d), C=A+floor(L/kL)+floor(E/kE), Q=B-C, R=P-F, M=min(R,max(0,Q))",
+    "nullRule": "見込み前提が未決ならabsenceBudgetとremainingFullAbsencesはnull。PやRも確定できない場合はnull。currentRateは確定実施分から求め、分母0はnull。",
+    "legacy": "remainingAbsenceCapacityは廃止。calculationStateは現在率の条件、forecastStateは将来見込みの条件として区別する。"
+  },
+  "admin": {
+    "credentials": "開発版は管理者が作成時にloginIdと初期passwordを入力。既存の最小長検証を緩めず、入力はマスクし、作成応答・一覧・ログにpassword/passwordHashを含めない。配布・変更・再発行の学校運用はIS07未決。",
+    "scope": "氏名カナ 学科 担任の入力は今回の初期版から除外。保存先を決めてから将来追加する。",
+    "numericBounds": "0 <= requiredNumerator <= requiredDenominator、requiredDenominator > 0、plannedTotalPeriods >= 0、lateConversionCount > 0、earlyConversionCount > 0。予定0は作成途中として保存できるがPLAN_INCOMPLETEで見込みを出さない。",
+    "studentState": "正式コードはDB01未決。開発データは現在のコード定義を確認して一つに合わせ、ACTIVEやENROLLEDを別々に新設しない。",
+    "lessonDefaults": "PLANNED/NOT_STARTED作成時、late_after_atはサーバーがstarts_atを暫定保存する。初回openで教員指定の値へ置換し、基準設定者・日時と確定する。開始前の暫定値を採用済みの学校基準として扱わない。"
+  },
+  "database": {
+    "tables": 20,
+    "columns": 141,
+    "foreignKeys": 34,
+    "uniqueConstraints": 21,
+    "addedColumns": [
+      {
+        "name": "attendance_base_at",
+        "type": "timestamptz",
+        "label": "判定基準の起点 開始前は未設定可",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "early_leave_before_at",
+        "type": "timestamptz",
+        "label": "早退境界 未決ならnullで手動確認",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "attendance_rule_note",
+        "type": "varchar(255)",
+        "label": "開始時に確定した基準の設定理由",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "attendance_rule_set_by_user_id",
+        "type": "bigint",
+        "label": "基準を確定した利用者",
+        "key": "FK",
+        "ref": "users.user_id",
+        "nullable": true
+      },
+      {
+        "name": "attendance_rule_set_at",
+        "type": "timestamptz",
+        "label": "基準を確定したサーバー時刻",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "cancellation_scope",
+        "type": "varchar(10)",
+        "label": "SCHOOL CLASS LESSON 休講でなければnull",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "cancellation_note",
+        "type": "varchar(255)",
+        "label": "休講等の理由",
+        "key": "",
+        "ref": null,
+        "nullable": true
+      },
+      {
+        "name": "plan_treatment",
+        "type": "varchar(12)",
+        "label": "COUNT REMOVE REPLACE UNDECIDED",
+        "key": "",
+        "ref": null,
+        "nullable": false
+      }
+    ],
+    "deployment": "設計に統合済み。実DBの適用状態は別管理。既存Flyway SQLを編集せず現在の適用済み番号と実列を確認し、足りない差分のみ新しい番号で追加する。"
+  }
+}

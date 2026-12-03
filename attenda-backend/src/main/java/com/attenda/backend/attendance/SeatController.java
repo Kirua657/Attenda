@@ -1,0 +1,18 @@
+package com.attenda.backend.attendance;
+
+import java.util.Map;
+import com.attenda.backend.auth.AuthService;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+public class SeatController {
+    private final AuthService auth;private final SeatService seats;
+    public SeatController(AuthService auth,SeatService seats){this.auth=auth;this.seats=seats;}
+    @GetMapping("/api/teacher/lessons/{id}/seats") Object view(Authentication a,@PathVariable long id){return seats.view(auth.current(a),id);}
+    @GetMapping("/api/admin/lessons/{id}/seats") Object adminView(Authentication a,@PathVariable long id){return seats.view(auth.current(a),id);}
+    @PutMapping("/api/admin/lessons/{id}/seat-assignments") Object assign(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> body){return seats.assign(auth.current(a),id,body);}
+    @GetMapping("/api/admin/classrooms/{id}/layouts") Object layouts(Authentication a,@PathVariable long id){return seats.layouts(auth.current(a),id);}
+    @PostMapping("/api/admin/classrooms/{id}/layouts") @ResponseStatus(HttpStatus.CREATED) Object create(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> body){return seats.createLayout(auth.current(a),id,body);}
+}
