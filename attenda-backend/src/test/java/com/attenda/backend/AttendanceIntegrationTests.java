@@ -142,6 +142,51 @@ class AttendanceIntegrationTests {
         assertEquals(401, guest.call("POST", "/api/auth/login", form, true).statusCode());
     }
 
+    @Test void importsAreAtomicAndResetRevokesOldSessions() throws Exception {
+        Client admin = new Client().login("admin-demo");
+        String login = "csv" + lesson, initial = "CsvInitialPassword2026";
+        String endpoint = "/api/admin/students/import";
+        var first = java.util.List.of(login, "一括 太郎", login, initial, "ENROLLED");
+        var second = java.util.List.of(login+"b", "一括 花子", login, initial, "ENROLLED");
+        assertEquals(403,a.call("POST",endpoint,java.util.List.of(first),true).statusCode());
+        assertEquals(409,admin.call("POST",endpoint,java.util.List.of(first,second),true).statusCode());
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM users WHERE login_id=?",Integer.class,login));
+        var imported = admin.call("POST",endpoint,java.util.List.of(first),true);
+        assertEquals(200,imported.statusCode(),imported.body());
+        assertFalse(imported.body().contains(initial));
+        var teacherRow = java.util.List.of(login, "一括 教員",login+"t",initial);
+        assertEquals(200,admin.call("POST","/api/admin/teachers/import",java.util.List.of(teacherRow),true).statusCode());
+        var lessonRow = java.util.List.of("DEV-C1",login,"2026-10-21","1","09:15","10:45","NORMAL");
+        var schedule = admin.call("POST","/api/admin/lessons/import",java.util.List.of(lessonRow),true);
+        assertEquals(200,schedule.statusCode(),schedule.body());
+        jdbc.update("DELETE FROM lessons WHERE teacher_id=(SELECT teacher_id FROM teachers WHERE teacher_code=?)",login);
+        Client student = new Client();
+        String form = "loginId="+login+"&password=";
+        String authPath = "/api/auth/login", change = "/api/auth/password";
+        assertEquals(200,student.call("POST",authPath,form+initial,true).statusCode());
+        assertTrue(node(student.call("GET","/api/auth/me",null,false)).path("passwordChangeRequired").asBoolean());
+        assertEquals(403,student.call("GET","/api/student/lessons",null,false).statusCode());
+        String next = "UpdatedPersonal2026";
+        assertEquals(400,student.call("POST",change,Map.of("currentPassword","wrong","newPassword",next),true).statusCode());
+        assertEquals(200,student.call("POST",change,Map.of("currentPassword",initial,"newPassword",next),true).statusCode());
+        assertEquals(401,student.call("POST",authPath,form+initial,true).statusCode());
+        assertEquals(200,student.call("POST",authPath,form+next,true).statusCode());
+        long uid = jdbc.queryForObject("SELECT user_id FROM users WHERE login_id=?",Long.class,login);
+        String reset = "/api/admin/users/"+uid+"/reset-password";
+        assertEquals(403,student.call("POST",reset,Map.of("loginId",login,"currentPassword",next),true).statusCode());
+        assertEquals(400,admin.call("POST",reset,Map.of("loginId",login,"currentPassword","wrong"),true).statusCode());
+        var result = admin.call("POST",reset,Map.of("loginId",login,"currentPassword","Automated-fixture-only-123!"),true);
+        assertEquals(200,result.statusCode());
+        assertEquals(401,student.call("GET","/api/auth/me",null,false).statusCode());
+        String temporary = node(result).path("temporaryPassword").asText();
+        assertEquals(200,student.call("POST",authPath,form+temporary,true).statusCode());
+        assertEquals(403,student.call("GET","/api/student/lessons",null,false).statusCode());
+        jdbc.update("UPDATE users SET temporary_password_until=CURRENT_TIMESTAMP-interval '1 minute' WHERE user_id=?",uid);
+        assertEquals(401,student.call("GET","/api/auth/me",null,false).statusCode());
+        assertEquals(401,student.call("POST",authPath,form+temporary,true).statusCode());
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM password_events WHERE target_id=?",Integer.class,uid));
+    }
+
     @Test void authorizationCsrfAndEligibilityAreEnforced() throws Exception {
         Client guest=new Client(); assertEquals(401,guest.call("GET","/api/auth/me",null,false).statusCode());
         assertEquals(403,guest.call("POST","/api/auth/login","loginId=teacher-demo&password=wrong",false).statusCode());

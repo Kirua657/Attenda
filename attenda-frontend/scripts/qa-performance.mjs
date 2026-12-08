@@ -6,7 +6,7 @@ const baseURL=process.env.PLAYWRIGHT_BASE_URL;
 const password=process.env.ATTENDA_DEV_PASSWORD;
 const output=process.env.ATTENDA_QA_OUTPUT;
 if(!baseURL?.match(/^http:\/\/127\.0\.0\.1:13100$/)||!password||!output)throw new Error('Use the isolated app at 127.0.0.1:13100 and set verification credentials/output.');
-async function login(api,id){const csrf=await (await api.get('/api/auth/csrf')).json();const r=await api.post('/api/auth/login',{form:{loginId:id,password},headers:{[csrf.headerName]:csrf.token}});if(r.status()!==200)throw new Error('Verification account login failed');}
+async function login(api,id,secret=password){const csrf=await (await api.get('/api/auth/csrf')).json();const r=await api.post('/api/auth/login',{form:{loginId:id,password:secret},headers:{[csrf.headerName]:csrf.token}});if(r.status()!==200)throw new Error('Verification account login failed');}
 async function call(api,method,url,data){const csrf=await (await api.get('/api/auth/csrf')).json();const r=await api.fetch(url,{method,data,headers:method==='GET'?{}:{[csrf.headerName]:csrf.token}});if(!r.ok())throw new Error(`${method} ${url}: ${r.status()} ${await r.text()}`);return r.json();}
 const admin=await request.newContext({baseURL});const browser=await chromium.launch({channel:'chrome',headless:true});const clients=[];
 try{
@@ -22,7 +22,11 @@ try{
   const studentNo=`L${tag}${String(i+1).padStart(2,'0')}`,loginId=`load-${tag}-${i+1}`;
   const s=await call(admin,'POST','/api/admin/students',{studentNo,displayName:`負荷検証 学生${i+1}`,loginId,password,studentState:'ENROLLED',isActive:true});
   await call(admin,'POST','/api/admin/class-memberships',{studentId:s.id,classId:clazz.id,attendanceNo:i+1,validFrom:date,validUntil:null});
-  const api=await request.newContext({baseURL});await login(api,loginId);const csrf=await (await api.get('/api/auth/csrf')).json();clients.push({api,studentNo,csrf});
+  const api=await request.newContext({baseURL});await login(api,loginId);
+  const changed = `Measure-${tag}-${i}-Login`;
+  await call(api,'POST','/api/auth/password',{currentPassword:password,newPassword:changed});
+  await login(api,loginId,changed);
+  const csrf=await (await api.get('/api/auth/csrf')).json();clients.push({api,studentNo,csrf});
  }
  await call(admin,'POST','/api/admin/course-students/from-class',{courseId:course.id,classId:clazz.id,validFrom:date,validUntil:null,reason:'架空30人の負荷検証用'});
  const lesson=await call(admin,'POST','/api/admin/lessons',{courseId:course.id,timetableId:null,teacherId:teacher.id,classroomId:null,seatLayoutVersion:null,periodNo:'1',lessonDate:date,startsAt:new Date(Date.now()-60_000).toISOString(),endsAt:new Date(Date.now()+20*60_000).toISOString(),deliveryMode:'ONLINE',executionStatus:'PLANNED',isMakeup:false,makeupForLessonId:null,cancellationScope:null,cancellationNote:null,planTreatment:'COUNT'});

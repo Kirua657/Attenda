@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.core.userdetails.User;
+import com.attenda.backend.auth.LoginUser;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -31,9 +31,9 @@ public class SecurityConfig {
         };
     }
     @Bean UserDetailsService userDetailsService(JdbcTemplate jdbc) {
-        return login -> jdbc.query("SELECT login_id, password_hash, role, is_active FROM users WHERE login_id = ?",
-            (rs, n) -> User.withUsername(rs.getString("login_id")).password(rs.getString("password_hash"))
-                .roles(rs.getString("role")).disabled(!rs.getBoolean("is_active")).build(), login)
+        return login -> jdbc.query("SELECT login_id, password_hash, role, is_active, credential_version FROM users WHERE login_id = ? AND (temporary_password_until IS NULL OR temporary_password_until > CURRENT_TIMESTAMP)",
+            (rs, n) -> new LoginUser(rs.getString("login_id"), rs.getString("password_hash"),
+                rs.getBoolean("is_active"), rs.getString("role"), rs.getLong("credential_version")), login)
             .stream().findFirst().orElseThrow(() -> new UsernameNotFoundException("Account not found"));
     }
     @Bean SecurityFilterChain apiSecurity(HttpSecurity http, Clock clock,

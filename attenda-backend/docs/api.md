@@ -99,3 +99,10 @@ eligibilityは常にNOT_FINALIZEDです。詳しい計算条件は[卒研版の�
 RULE_LOCKED、ROSTER_LOCKED、MEMBERSHIP_LOCKED、SEATS_LOCKED、SEAT_DUPLICATE、MAKEUP_DUPLICATE、MAKEUP_LINKED、MEMBERSHIP_OVERLAP、COURSE_OPENを返します。
 基本は409、通常の必須・形式・期間・参照先は400、未ログイン401、権限403、存在しない対象404です。
 初回openは対象授業日の日本時間内でbase<=late<end、早退境界はbase以上end以下。再発行では期限以外のキーをnullで含めてもRULE_LOCKEDです。
+
+## アカウントと一括登録
+
+- POST /api/admin/{resource}/import は管理者専用です。students、teachers、lessons のいずれかを指定します。フロントでCSVを解析し、ヘッダーを除いた文字列の二次元配列を1〜100件送ります。全件を同一トランザクションで作成し、added を返します。列は各画面のひな形順です。
+- GET /api/auth/me の passwordChangeRequired が true の間は、本人情報取得、変更、ログアウト以外の業務操作ができません。
+- POST /api/auth/password は currentPassword と newPassword を受け取ります。成功後は全セッションが無効になります。
+- POST /api/admin/users/{id}/reset-password は有効な学生・教員のユーザーID、本文に loginId と管理者本人の currentPassword が必要です。temporaryPassword を返し、期限は発行から24時間です。応答をログに残さないでください。

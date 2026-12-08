@@ -146,3 +146,6 @@
 .shell :global(.status-adjusted) { color: var(--student-gold); background: #fff0d7; }
 .shell :global(.status-ABSENT) { color: var(--student-red); background: #fae9ed; }
 @media (max-width: 350px) { .main, .header { padding-inline: 14px; } }
+
+.account { display: flex; justify-content: center; margin-top: 24px; }
+.account button { min-height: 44px; }

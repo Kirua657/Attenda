@@ -10,13 +10,32 @@ async function login(page: Page, id: string) {
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
   await expect(page).toHaveURL(id.startsWith("teacher") ? /\/teacher$/ : /\/student$/);
 }
-test("教員のQR発行から学生のカメラ登録、確定、理由付き訂正まで", async ({ browser, baseURL }) => {
+test("教員のQR発行から学生のカメラ登録、確定、理由付き訂正まで", async ({ browser, baseURL, request }) => {
+  // 毎回専用の授業を作り、ほかの授業や直前の実行結果に依存しない。
+  const csrf = async () => {
+    const token = await (await request.get("/api/auth/csrf")).json();
+    return { [token.headerName]: token.token };
+  };
+  const loginResult = await request.post("/api/auth/login", {
+    headers: await csrf(), form: { loginId: "admin-demo", password: password! },
+  });
+  expect(loginResult.status()).toBe(200);
+  const instant = Date.now();
+  const jst = new Date(instant + 9 * 3600000).toISOString();
+  const day = jst.slice(0, 10);
+  const fixture = await request.post("/api/admin/lessons/import", {
+    headers: await csrf(), data: [["DEV-C1", "DEV-T1", day, "1", jst.slice(11, 23), "23:59:59", "NORMAL"]],
+  });
+  expect(fixture.status()).toBe(200);
   const teacherContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 1000 } });
   const studentContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   try {
     const teacher = await teacherContext.newPage(); await login(teacher, "teacher-demo");
-    const card = teacher.getByRole("article").filter({ hasText: "未開始" }).first();
-    await expect(card).toBeVisible(); await card.getByRole("link", { name: "出席受付を開く" }).click();
+    const response = await teacher.request.get(`/api/teacher/lessons?date=${day}`);
+    const lessons = (await response.json()).items as { lessonId: string; startsAt: string }[];
+    const lesson = lessons.find(item => Date.parse(item.startsAt) === instant);
+    expect(lesson).toBeDefined();
+    await teacher.locator(`a[href="/teacher/lessons/${lesson!.lessonId}"]`).click();
     await teacher.getByRole("button", { name: "基準を確定して受付開始" }).click();
     await expect(teacher.getByRole("img", { name: "学生の出席登録用QRコード" })).toBeVisible();
     const token = await teacher.getByTestId("qr-token").textContent();

@@ -15,7 +15,7 @@ final class LoginThrottle extends OncePerRequestFilter {
     private static final int LIMIT = 5;
     private static final int MAX_KEYS = 10000;
     private static final long WINDOW_MS = 60000;
-    private record Key(String address, String login) {}
+    private record Key(String address, String login, boolean passwordAction) {}
     private record Window(long start, int count) {}
     private final Map<Key, Window> attempts = new LinkedHashMap<>();
     private final Clock clock;
@@ -37,13 +37,15 @@ final class LoginThrottle extends OncePerRequestFilter {
 
     @Override protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
             throws IOException, ServletException {
-        if (!"POST".equals(req.getMethod()) || !"/api/auth/login".equals(req.getServletPath())) {
+        String path = req.getServletPath();
+        boolean passwordAction = path.equals("/api/auth/password") || path.matches("/api/admin/users/[0-9]+/reset-password");
+        if (!"POST".equals(req.getMethod()) || (!"/api/auth/login".equals(path) && !passwordAction)) {
             chain.doFilter(req, res);
             return;
         }
-        String login = req.getParameter("loginId");
+        String login = passwordAction ? "password:" + req.getSession().getId() : req.getParameter("loginId");
         login = login == null ? "" : login.trim();
-        Key key = new Key(req.getRemoteAddr(), login.length() > 50 ? "" : login);
+        Key key = new Key(req.getRemoteAddr(), !passwordAction && login.length() > 50 ? "" : login, passwordAction);
         long wait = reserve(key);
         if (wait > 0) {
             res.setHeader("Retry-After", Long.toString(wait));

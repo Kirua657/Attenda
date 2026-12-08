@@ -34,3 +34,20 @@ V3__reporting_indexes.sqlは履歴・対象期間・授業検索の索引だけ�
 - 未検査のログを別トランザクションで定期的に確認します。判定処理を無効にして動作を確認する場合は起動時に`ATTENDA_GUARD_CHECKS_ENABLED=false`を指定します。有効にして再起動すると、残った未検査の記録を処理します。
 - 警告の確認結果は、確認者・日時・理由とともにログに記録します。出席区分、初回登録時刻、出席率集計は既存の出席記録を使います。
 - V4追加前の出席記録には認証ログがありません。V4は既存の出席データを更新・初期化しません。
+
+## V5と復元確認
+
+users に credential_version、password_change_required、temporary_password_until を追加します。変更・再発行時に credential_version を増やし、古いセッションからの業務操作を拒否します。password_events は対象、実行者、操作、日時のみ保存します。
+
+復元確認では、接続先を確認し、書き込みを止めてから次のように実行します。保存先はアクセス制限された空のフォルダー、復元先は未作成の新しいDB名にしてください。作成に失敗した場合は先に進みません。
+
+```powershell
+pg_dump -h localhost -U attenda_app -Fc -f attenda-backup.dump attenda_dev
+if ($LASTEXITCODE) { throw "バックアップ失敗" }
+createdb -h localhost -U postgres attenda_restore_test -O attenda_app
+if ($LASTEXITCODE) { throw "復元先の作成失敗" }
+pg_restore -h localhost -U attenda_app -d attenda_restore_test --single-transaction --exit-on-error attenda-backup.dump
+if ($LASTEXITCODE) { throw "復元失敗" }
+```
+
+復元先に切り替える前に、元DBとスキーマ、各表のデータ、シーケンス、出席履歴を照合します。バックアップには認証情報のハッシュや個人情報が含まれるため、リポジトリには含めないでください。

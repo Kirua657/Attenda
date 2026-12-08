@@ -49,7 +49,7 @@ $env:SPRING_PROFILES_ACTIVE = 'dev'
 .\mvnw.cmd spring-boot:run
 ```
 
-起動時にFlywayが未適用のDB変更を反映します。V4まで適用すると業務テーブルは21件です。devでは架空データも追加します。ブラウザーでhttp://localhost:8080/api/healthを開き、statusがok、dbが1なら成功です。
+起動時にFlywayが未適用のDB変更を反映します。V5まで適用すると業務テーブルは22件です。devでは架空データも追加します。ブラウザーでhttp://localhost:8080/api/healthを開き、statusがok、dbが1なら成功です。
 
 | ログインID | 役割 | 用途 |
 | --- | --- | --- |
@@ -95,12 +95,12 @@ SQLの参照部分はAttendanceRepository、受付・登録・訂正の一括保
 
 docs/team-guide.mdに担当と最初の依頼文、docs/api.mdに実装済みのAPI、docs/database.mdにDBの反映状況を記載しています。履歴の参照API、暫定集計、座席、管理CRUDを追加しました。docs/completion-guide.mdとdocs/api.mdで操作範囲と学校確認待ちを確認します。
 
-停止はCtrl+Cです。適用済みのV1・V2 SQLは編集しません。今回のV3は参照用の索引追加のみです。新しいDB変更はV4以降を追加します。実運用でHTTPSへ公開する場合はSESSION_COOKIE_SECURE=trueを設定し、公開環境と学校の運用条件を別途確認します。
+停止はCtrl+Cです。適用済みのV1〜V5は編集せず、新しいDB変更はV6以降を追加します。実運用でHTTPSへ公開する場合はSESSION_COOKIE_SECURE=trueを設定し、公開環境と学校の運用条件を別途確認します。
 
 ## 2026年12月2日の追加
 
 要件v1.2の出席訂正、本人と担当教員の履歴、科目別の暫定集計、管理CRUD、座席配置版と割当を実装しました。
 学校の正式規則・公開先・認証情報の配布は確認待ちのままです。詳細はdocs/completion-guide.mdを参照します。
-V3は索引だけを追加し、20テーブル141列と既存データは維持します。バックアップ後にいつものDBへ接続して起動してください。
+V5で認証情報の版、初回変更フラグ、仮パスワードの期限、操作履歴を追加します。バックアップ後にいつものDBへ接続して起動してください。
 実DBの接続先はDB_URLで明示します。このPCで以前確認した接続先はattendaです。scripts/dev.ps1の既定attenda_devとは区別します。
 テスト用DBは必ず別の末尾_testとし、通常のDBを使いません。

@@ -1,4 +1,6 @@
 "use client";
+import { PasswordDialog } from "@/components/common/PasswordOptions";
+import CsvImport from "./CsvImport";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
@@ -90,6 +92,7 @@ export default function AdminManager({ resourceName, initialQuery = "" }: { reso
     if (field.type === "datetime-local" && value) return new Date(value).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });
     return (field.type === "select" ? choiceLabel(value) : value) || "—";
   }
+  const [resetTarget, setResetTarget] = useState<AdminRow | null>(null);
   function saved(message = "保存しました。") { setEditing(undefined); setNotice(message); setRevision(v => v + 1); }
   return <>
     <header className="section-heading">
@@ -98,6 +101,8 @@ export default function AdminManager({ resourceName, initialQuery = "" }: { reso
     </header>
     {resourceName === "lessons" && <nav className={styles.menu} aria-label="授業の準備"><Link href="/admin/course-students">授業に学生を追加</Link><Link href="/admin/seats">座席を割り当てる</Link></nav>}
     {resourceName === "classes" && <Link href="/admin/class-memberships">クラス所属・出席番号を見る</Link>}
+    {resetTarget && <PasswordDialog target={resetTarget} close={() => setResetTarget(null)} />}
+    {["students", "teachers", "lessons"].includes(resourceName) && <CsvImport key={resourceName} resource={resourceName} saved={saved} />}
     {notice && <p className="notice" role="status">{notice}</p>}{error && <p role="alert" className="error">{error}</p>}
     <section className="panel">
       <form className={`toolbar ${styles.listToolbar}`} onSubmit={e => {
@@ -118,6 +123,8 @@ export default function AdminManager({ resourceName, initialQuery = "" }: { reso
             <td><div className={styles.rowActions}>
               <button className="secondary compact" disabled={resourceName === "lessons" && row.attendanceState !== "NOT_STARTED"}
                 onClick={() => { setNotice(""); setEditing(row); }}>変更</button>
+              {(resourceName === "students" || resourceName === "teachers") && row.isActive &&
+                <button className="secondary compact" onClick={() => setResetTarget(row)}>パスワード再設定</button>}
               {resourceName === "students" && <Link href={`/admin/class-memberships?q=${encodeURIComponent(String(row.studentNo))}`}>所属・出席番号</Link>}
               {resourceName === "lessons" && <Link href={`/teacher/lessons/${row.id}`}>名簿</Link>}
             </div></td>

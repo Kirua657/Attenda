@@ -3,7 +3,20 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import type { AdminRow, AdminResource, PageResult, SeatView } from "../../src/types/reporting";
 const password = process.env.ATTENDA_DEV_PASSWORD;
 test.beforeAll(() => { if (!password) throw new Error("ATTENDA_DEV_PASSWORDを設定してください。"); });
-async function login(page: Page, id: string) { await page.goto("/login"); await page.getByLabel("ログインID", { exact: true }).fill(id); await page.getByLabel("パスワード", { exact: true }).fill(password!); await page.getByRole("button", { name: "ログイン", exact: true }).click(); await expect(page).not.toHaveURL(/\/login$/); }
+async function login(page: Page, id: string) { await page.goto("/login"); await page.getByLabel("ログインID", { exact: true }).fill(id); await page.getByLabel("パスワード", { exact: true }).fill(password!); await page.getByRole("button", { name: "ログイン", exact: true }).click(); await expect(page).not.toHaveURL(/\/login$/);
+  if (id.startsWith("qa-")) {
+    const next = `Change-${id}-2026`;
+    await page.getByLabel("仮パスワード", { exact: true }).fill(password!);
+    await page.getByLabel("新しいパスワード", { exact: true }).fill(next);
+    await page.getByLabel("もう一度入力").fill(next);
+    await page.getByRole("button", { name: "変更して再ログイン" }).click();
+    await expect(page.getByRole("status")).toContainText("パスワードを変更しました");
+    await page.getByLabel("ログインID", { exact: true }).fill(id);
+    await page.getByLabel("パスワード", { exact: true }).fill(next);
+    await page.getByRole("button", { name: "ログイン", exact: true }).click();
+    await expect(page).not.toHaveURL(/\/login/);
+  }
+}
 async function call<T = AdminRow>(request: APIRequestContext, method: string, url: string, data?: unknown): Promise<T> {
   const token = await (await request.get("/api/auth/csrf")).json() as { token: string; headerName: string };
   const result = await request.fetch(url, { method, data, headers: method === "GET" ? {} : { [token.headerName]: token.token } });

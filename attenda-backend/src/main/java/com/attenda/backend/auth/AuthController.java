@@ -13,5 +13,5 @@ public class AuthController {
     @GetMapping("/api/auth/csrf") Map<String,String> csrf(CsrfToken token) {
         return Map.of("token", token.getToken(), "headerName", token.getHeaderName());
     }
-    @GetMapping("/api/auth/me") CurrentUser me(Authentication principal) { return auth.current(principal); }
+    @GetMapping("/api/auth/me") CurrentUser me(Authentication principal) { return auth.account(principal); }
 }

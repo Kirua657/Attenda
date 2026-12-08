@@ -74,7 +74,7 @@ public class ManagementService {
                     case "date" -> v=Input.day(Input.text(body,f.name(),20,true));
                     case "datetime-local" -> v=Input.time(body,f.name(),true);
                     case "time" -> v=LocalTime.parse(Input.text(body,f.name(),20,true));
-                    case "password" -> {if(!(v instanceof String s)||s.length()<12||s.getBytes(StandardCharsets.UTF_8).length>72)throw ApiException.bad("初期パスワードは12文字以上・UTF-8で72バイト以内です。");}
+                    case "password" -> {if(!(v instanceof String s)||s.isBlank()||s.length()<12||s.getBytes(StandardCharsets.UTF_8).length>72)throw ApiException.bad("初期パスワードは12文字以上・UTF-8で72バイト以内です。");}
                     default -> {v=Input.text(body,f.name(),f.maxLength(),f.required());if(!f.choices().isEmpty()&&!f.choices().contains(v))throw ApiException.bad(f.label()+"の選択肢を確認してください。");}
                 }
             }catch(DateTimeException e){throw ApiException.bad(f.label()+"を確認してください。");}
@@ -151,7 +151,7 @@ public class ManagementService {
         Map<String,Object> v=new LinkedHashMap<>();if(old!=null)v.putAll(old);v.putAll(changed);validate(r,v,id==null?0:id,old);
         if(name.equals("students")||name.equals("teachers")){
             boolean teacher=name.equals("teachers");long user;
-            if(id==null){user=jdbc.queryForObject("INSERT INTO users(login_id,password_hash,display_name,role,is_active,created_at,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING user_id",Long.class,v.get("loginId"),encoder.encode((String)v.get("password")),v.get("displayName"),teacher?"TEACHER":"STUDENT",v.get("isActive"));
+            if(id==null){user=jdbc.queryForObject("INSERT INTO users(login_id,password_hash,display_name,role,is_active,created_at,updated_at,password_change_required) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,true) RETURNING user_id",Long.class,v.get("loginId"),encoder.encode((String)v.get("password")),v.get("displayName"),teacher?"TEACHER":"STUDENT",v.get("isActive"));
                 id=teacher?jdbc.queryForObject("INSERT INTO teachers(user_id,teacher_code,is_active) VALUES (?,?,?) RETURNING teacher_id",Long.class,user,v.get("teacherCode"),v.get("isActive")):jdbc.queryForObject("INSERT INTO students(user_id,student_no,student_state) VALUES (?,?,?) RETURNING student_id",Long.class,user,v.get("studentNo"),v.get("studentState"));
             }else{user=number(old,"userId");jdbc.update("UPDATE users SET display_name=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?",v.get("displayName"),v.get("isActive"),user);
                 if(teacher)jdbc.update("UPDATE teachers SET teacher_code=?,is_active=? WHERE teacher_id=?",v.get("teacherCode"),v.get("isActive"),id);else jdbc.update("UPDATE students SET student_no=?,student_state=? WHERE student_id=?",v.get("studentNo"),v.get("studentState"),id);

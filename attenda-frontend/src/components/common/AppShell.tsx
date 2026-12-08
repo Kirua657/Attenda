@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import type { Role } from "@/types/attendance";
 import { api, errorMessage } from "@/lib/api";
 import { home, useAuth } from "./AuthProvider";
+import PasswordOptions, { PasswordDialog } from "./PasswordOptions";
 import StudentShell from "@/components/student/StudentShell";
 export default function AppShell({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { user, loading, error, refresh } = useAuth();
@@ -15,6 +16,7 @@ export default function AppShell({ roles, children }: { roles: Role[]; children:
   if (loading) return <main className="centered" aria-busy="true">ログイン状態を確認しています…</main>;
   if (error) return <main className="centered"><p role="alert">{error}</p><button onClick={() => void refresh()}>接続を再確認</button></main>;
   if (!user) return null;
+  if (user.passwordChangeRequired) return <PasswordDialog required />;
   if (!roles.includes(user.role)) return <main className="centered"><h1>この画面は利用できません</h1><Link href={home(user)}>自分のホームへ</Link></main>;
   const links = user.role === "TEACHER" ? [["/teacher", "担当授業"], ["/teacher/history", "出席履歴・集計"]]
     : [["/admin", "管理ホーム"], ["/teacher", "出席受付"]];
@@ -45,6 +47,7 @@ export default function AppShell({ roles, children }: { roles: Role[]; children:
         <span className="staff-portal">{portal}</span>
         <div className="staff-account">
           <span>{user.displayName}</span>
+          <PasswordOptions />
           <button className="secondary compact" onClick={() => void logout()} disabled={busy}>ログアウト</button>
         </div>
       </header>
