@@ -24,6 +24,6 @@ export default function QrDisplay({ qr, projection = false }: { qr: Qr; projecti
     {error && <p role="alert" className="error">{error}</p>}
     {projection ? remaining !== null && remaining > 0 && <p className="qr-countdown">残り {remaining} 秒</p> :
       <p>有効期限 {time(qr.expiresAt)}{remaining !== null && `（残り${remaining}秒）`}</p>}
-    {!projection && remaining !== 0 && <details><summary>検証用のQR文字列</summary><p className="token" data-testid="qr-token">{qr.qrPayload}</p></details>}
+    {process.env.NODE_ENV === "development" && !projection && remaining !== 0 && <details><summary>検証用のQR文字列</summary><p className="token" data-testid="qr-token">{qr.qrPayload}</p></details>}
   </div>;
 }

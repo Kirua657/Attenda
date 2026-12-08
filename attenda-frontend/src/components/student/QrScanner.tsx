@@ -17,7 +17,7 @@ export default function QrScanner({ onRead, disabled }: { onRead: (text: string)
     document.addEventListener("visibilitychange", hidden);
     return () => { stop(); document.removeEventListener("visibilitychange", hidden); };
   }, [stop]);
-  async function start() {
+  const start = useCallback(async () => {
     if (opening || running || disabled) return;
     if (!navigator.mediaDevices?.getUserMedia) { setError("カメラを利用できません。HTTPSの接続とブラウザーの対応を確認してください。"); return; }
     setOpening(true); setError(""); const current = ++generation.current;
@@ -46,16 +46,27 @@ export default function QrScanner({ onRead, disabled }: { onRead: (text: string)
       }
       frame.current = requestAnimationFrame(tick);
     } catch (e) { if (generation.current === current) { stop(); setError(e instanceof DOMException && e.name === "NotAllowedError" ? "カメラが許可されていません。ブラウザーの設定で許可してから、もう一度お試しください。" : errorMessage(e)); } }
-  }
+  }, [disabled, opening, running, onRead, stop]);
+  const attempted = useRef(false);
+  useEffect(() => {
+    if (attempted.current || disabled || !navigator.permissions) return;
+    let active = true;
+    void navigator.permissions.query({ name: "camera" as PermissionName }).then(permission => {
+      if (!active || document.hidden || attempted.current || opening || running) return;
+      attempted.current = true;
+      if (permission.state === "granted") void start();
+    }).catch(() => { /* 権限照会に非対応の場合は手動で開始 */ });
+    return () => { active = false; };
+  }, [disabled, opening, running, start]);
   return <>
     <div className={styles.scannerFrame}>
       <video ref={video} muted playsInline className="camera" aria-label="QR読取カメラ" />
       <span className={styles.scannerGuide} aria-hidden="true" />
     </div>
     <p className={styles.scanHint}>枠内にQRコードを合わせてください。</p>
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p className="error" role="alert">{error} カメラが使えない場合は、担当教員に出席確認を依頼してください。</p>}
     <div className="actions">
-      <button onClick={() => void start()} disabled={disabled || opening || running}>{opening ? "カメラを準備中…" : "カメラを開始"}</button>
+      <button onClick={() => { attempted.current = true; void start(); }} disabled={disabled || opening || running}>{opening ? "カメラを準備中…" : "カメラを開始"}</button>
       {(opening || running) && <button className="secondary" onClick={stop}>停止</button>}
     </div>
   </>;

@@ -47,6 +47,7 @@ test("教員のQR発行から学生のカメラ登録、確定、理由付き訂
     await expect(student.getByRole("heading", { name: "出席情報を登録しました" })).toBeVisible();
     expect(await student.evaluate(() => (window as unknown as { testTracks: MediaStreamTrack[] }).testTracks.every(t => t.readyState === "ended"))).toBe(true);
     await expect(teacher.getByRole("row").filter({ hasText: "検証用 学生A" })).toContainText("出席", { timeout: 10_000 });
+    teacher.once("dialog", dialog => dialog.accept());
     await teacher.getByRole("button", { name: "受付を終了", exact: true }).click();
     await expect(teacher.getByRole("row").filter({ hasText: "検証用 学生B" })).toContainText("未登録・未確認");
     await teacher.getByRole("button", { name: "出席確定へ進む" }).click();

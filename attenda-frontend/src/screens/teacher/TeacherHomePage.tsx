@@ -57,7 +57,13 @@ export default function TeacherHomePage() {
               <h3 id={`lesson-${item.lessonId}`}>{item.subjectName}</h3>
               <span className="muted">{item.className}</span>
               <div>{item.executionStatus === "CANCELLED" ? <span className="badge">休講</span> : <StateBadge value={item.attendanceState} />}</div>
-              <Link className={`button ${item.attendanceState === "OPEN" ? "" : "secondary"}`} href={`/teacher/lessons/${item.lessonId}`}>出席受付を開く</Link>
+              <Link className={`button ${item.attendanceState === "OPEN" ? "" : "secondary"}`} href={`/teacher/lessons/${item.lessonId}`}>
+                {item.executionStatus === "CANCELLED" ? "休講情報を見る" :
+                  item.attendanceState === "FINALIZED" ? "出席記録を見る" :
+                  item.attendanceState === "CLOSED" ? "出席を確認する" :
+                  item.attendanceState === "OPEN" ? "受付状況を見る" :
+                  date > today() ? "授業予定を見る" : "出席受付を開く"}
+              </Link>
             </article>)}
           </div>
       )}

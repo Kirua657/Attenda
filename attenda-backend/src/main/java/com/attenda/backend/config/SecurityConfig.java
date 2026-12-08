@@ -36,9 +36,11 @@ public class SecurityConfig {
                 .roles(rs.getString("role")).disabled(!rs.getBoolean("is_active")).build(), login)
             .stream().findFirst().orElseThrow(() -> new UsernameNotFoundException("Account not found"));
     }
-    @Bean SecurityFilterChain apiSecurity(HttpSecurity http,
+    @Bean SecurityFilterChain apiSecurity(HttpSecurity http, Clock clock,
         @Value("${server.servlet.session.cookie.secure:false}") boolean secureCookies) throws Exception {
         // CSRFは既定のセッション保存・マスク付きトークンを使用。無効化しない。
+        http.addFilterBefore(new LoginThrottle(clock),
+            org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class);
         http.authorizeHttpRequests(auth -> auth
             .requestMatchers("/api/health", "/api/auth/csrf", "/api/auth/login").permitAll()
             .requestMatchers("/api/student/**").hasRole("STUDENT")
@@ -61,7 +63,7 @@ public class SecurityConfig {
                 .accessDeniedHandler((req, res, e) -> json(res, 403, "{\"code\":\"FORBIDDEN_OR_CSRF\",\"message\":\"権限またはセッションを確認し、画面を更新してください。\",\"fieldErrors\":{}}")));
         return http.build();
     }
-    private static void json(HttpServletResponse res, int status, String text) throws java.io.IOException {
+    static void json(HttpServletResponse res, int status, String text) throws java.io.IOException {
         res.setStatus(status); res.setCharacterEncoding("UTF-8"); res.setContentType("application/json"); res.getWriter().write(text);
     }
 }

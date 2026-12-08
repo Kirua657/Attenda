@@ -3,6 +3,7 @@ export type AttendanceState = "NOT_STARTED" | "OPEN" | "CLOSED" | "FINALIZED";
 export type StatusCode = "PENDING" | "PRESENT" | "ABSENT" | "APPROVED_ABSENCE" | "SPECIAL_ABSENCE";
 export interface User { userId: string; displayName: string; role: Role; studentId: string | null; teacherId: string | null }
 export interface Lesson {
+  awaitingTeacher: boolean;
   lessonId: string; courseId: string; subjectName: string; className: string; lessonDate: string;
   periodNo: number | null; startsAt: string; endsAt: string; attendanceState: AttendanceState;
   executionStatus: "PLANNED" | "HELD" | "CANCELLED"; statusCode: StatusCode | null; isLate: boolean; isEarlyLeave: boolean;
@@ -25,7 +26,7 @@ export interface Qr {
   lessonId: string; attendanceState: AttendanceState; qrPayload: string; expiresAt: string;
   validForMs: number; refreshAfterMs: number;
 }
-export interface Registration { attendanceId: string; lessonId: string; statusCode: StatusCode; isLate: boolean; registeredAt: string }
+export interface Registration { subjectName: string; periodNo: number | null; attendanceId: string; lessonId: string; statusCode: StatusCode; isLate: boolean; registeredAt: string }
 export interface OpenInput {
   expiresInSeconds: number; attendanceBaseAt?: string; lateAfterAt?: string; absentAfterAt?: string | null;
   earlyLeaveBeforeAt?: string | null; reason?: string;

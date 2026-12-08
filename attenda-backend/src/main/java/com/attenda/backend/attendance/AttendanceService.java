@@ -69,6 +69,9 @@ public class AttendanceService {
         OffsetDateTime instant=now();
         String state=(String)l.get("attendance_state");
         if("CANCELLED".equals(l.get("execution_status"))) throw ApiException.conflict("LESSON_CANCELLED","休講の授業は開始できません。");
+        if (instant.atZoneSameInstant(java.time.ZoneId.of("Asia/Tokyo")).toLocalDate()
+                .isBefore(((java.sql.Date) l.get("lesson_date")).toLocalDate()))
+            throw ApiException.conflict("LESSON_NOT_TODAY", "受付は授業当日から開始できます。");
         if(!instant.isBefore(time(l,"ends_at"))) throw ApiException.conflict("LESSON_ENDED","授業の終了時刻を過ぎています。");
         int ttl=req.expiresInSeconds()==null?60:req.expiresInSeconds();
         if(ttl<15 || ttl>300) throw ApiException.bad("QRの有効時間は15〜300秒で指定してください。");
@@ -189,6 +192,8 @@ public class AttendanceService {
         if(!repo.eligible(number(l,"course_id"),u.student(),day)) throw new ApiException(HttpStatus.FORBIDDEN,"NOT_ELIGIBLE","この授業の対象者ではありません。");
         Map<String,Object> a=jdbc.queryForList("SELECT * FROM attendances WHERE lesson_id=? AND student_id=?",id,u.student())
             .stream().findFirst().orElseThrow(()->ApiException.conflict("ROSTER_CHANGED","授業対象者が変更されています。教員に確認してください。"));
+        if (a.get("registered_at") != null && "PENDING".equals(a.get("status_code")))
+            throw ApiException.conflict("TEACHER_REVIEW", "教員が出席を確認中です。再登録は不要です。");
         if(a.get("registered_at")!=null || !"PENDING".equals(a.get("status_code")))
             throw ApiException.conflict("ALREADY_REGISTERED","既に登録されています。出席状況を確認してください。");
         boolean absent=time(l,"absent_after_at")!=null && !instant.isBefore(time(l,"absent_after_at"));
@@ -200,7 +205,9 @@ public class AttendanceService {
             version=version+1,updated_at=? WHERE attendance_id=?
             """,status,late,instant,number(session,"session_id"),instant,aid);
         verification.recordRegistration(aid, id, u.student(), number(session,"session_id"), instant, browserCookie);
-        return new Registration(Long.toString(aid),Long.toString(id),status,late,instant);
+        Lesson detail = repo.detail(id);
+        return new Registration(Long.toString(aid), Long.toString(id), status, late, instant,
+            detail.subjectName(), detail.periodNo());
     }
     private static ApiException expired() { return new ApiException(HttpStatus.GONE,"QR_EXPIRED","QRの有効期限が切れたか、再発行されています。新しいQRを読み取ってください。"); }
     public Roster verify(CurrentUser u, long attendanceId, String reason) {
@@ -229,6 +236,11 @@ public class AttendanceService {
         Map<String,Object> l=teacherLesson(u,id,true);
         if(!"CLOSED".equals(l.get("attendance_state"))) throw ApiException.conflict("INVALID_STATE","受付終了後、未登録者を確認してから確定してください。");
         OffsetDateTime instant=now();
+        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM attendance_verification_logs
+                WHERE lesson_id=? AND check_state='NOT_CHECKED')
+            """, Boolean.class, id)))
+            throw ApiException.conflict("CHECK_PENDING", "本人確認の検査中です。検査完了後に確定してください。");
         for(Long aid:jdbc.queryForList("SELECT attendance_id FROM attendances WHERE lesson_id=? AND status_code='PENDING'",Long.class,id)) {
             String before=repo.snapshot(aid);
             jdbc.update("UPDATE attendances SET status_code='ABSENT',is_late=false,is_early_leave=false,version=version+1,updated_at=? WHERE attendance_id=?",instant,aid);

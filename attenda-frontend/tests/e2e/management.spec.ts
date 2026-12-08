@@ -77,6 +77,7 @@ test("管理から授業と座席を準備し、学生の履歴・集計と教�
     await teacher.getByRole("button", { name: "座席表", exact: true }).click();await expect(teacher.getByText(String(f.studentA.displayName), { exact: false })).toBeVisible();await teacher.getByRole("button", { name: "出席番号順一覧", exact: true }).click();
     await teacher.getByLabel("氏名・学生番号で絞込み").fill(String(f.studentA.studentNo));
     await expect(teacher.getByText("一覧の表示 1人 / 全体 2人")).toBeVisible();
+    teacher.once("dialog", dialog => dialog.accept());
     await teacher.getByRole("button", { name: "受付を終了", exact: true }).click();
     const studentARow = teacher.getByRole("row").filter({ hasText: String(f.studentA.studentNo) });
     const studentBRow = teacher.getByRole("row").filter({ hasText: String(f.studentB.studentNo) });
@@ -98,7 +99,7 @@ test("管理から授業と座席を準備し、学生の履歴・集計と教�
     await expect(student.getByText("100.0%", { exact: true })).toBeVisible();
     const forecast = student.getByRole("region", { name: "追加欠課の見込み" });
     await expect(forecast).toContainText("0時限");
-    await expect(forecast).toContainText("卒研版ルールでの見込み");
+    await expect(forecast).toContainText("設定された出席基準での見込み");
     await student.getByRole("button", { name: "履歴", exact: true }).click();await expect(student.getByRole("article").first()).toContainText(String(f.subject.subjectName));await expect(student.getByText(String(f.studentB.displayName), { exact: true })).toHaveCount(0);expect(await student.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await teacher.goto("/teacher/history");await teacher.getByRole("combobox", { name: "担当科目", exact: true }).selectOption(f.course.id);await teacher.getByRole("combobox", { name: "集計する学生", exact: true }).selectOption(f.studentA.id);await expect(teacher.getByText("100.0%", { exact: true })).toBeVisible();
     const later = await call(admin.request, "POST", `/api/admin/classrooms/${f.room.id}/layouts`, { rows: 2, columns: 2 });expect(later.layoutVersion).toBe(2);const frozen = await call<SeatView>(admin.request, "GET", `/api/admin/lessons/${f.lesson.id}/seats`);expect(frozen.seats).toHaveLength(2);expect(frozen.lesson.seatLayoutVersion).toBe(1);

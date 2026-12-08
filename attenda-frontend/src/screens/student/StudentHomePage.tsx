@@ -23,12 +23,33 @@ export default function StudentHomePage() {
   const [loading, setLoading] = useState(true), [version, setVersion] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    studentApi.lessons(date, controller.signal).then(r => { setItems(r.items); setError(""); }).catch(e => { if (!controller.signal.aborted) setError(errorMessage(e)); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    let active = false;
+    async function refresh() {
+      if (active || controller.signal.aborted) return;
+      active = true;
+      try {
+        const response = await studentApi.lessons(date, controller.signal);
+        if (!controller.signal.aborted) { setItems(response.items); setError(""); }
+      } catch (e) {
+        if (!controller.signal.aborted) setError(errorMessage(e));
+      } finally {
+        active = false;
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    const update = () => { if (!document.hidden && date === today()) void refresh(); };
+    void refresh();
+    const interval = window.setInterval(update, 10000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", update);
+    };
   }, [date, version]);
   const isToday = date === today();
   const receiving = isToday && !loading && !error ? items.filter(lesson =>
-    lesson.executionStatus !== "CANCELLED" && lesson.attendanceState === "OPEN" &&
+    lesson.executionStatus !== "CANCELLED" && lesson.attendanceState === "OPEN" && !lesson.awaitingTeacher &&
     (lesson.statusCode === null || lesson.statusCode === "PENDING")) : [];
   const active = receiving.length === 1 ? receiving[0] : null;
   const schedule = active ? items.filter(lesson => lesson.lessonId !== active.lessonId) : items;
@@ -66,6 +87,7 @@ export default function StudentHomePage() {
               <div className={styles.cardRow}>
                 <h3>{lesson.subjectName}</h3>
                 {lesson.executionStatus === "CANCELLED" ? <span className="badge">休講</span> :
+                  lesson.awaitingTeacher ? <span className="badge">教員確認中（再登録不要）</span> :
                   lesson.statusCode !== null && lesson.statusCode !== "PENDING"
                     ? <AttendanceBadge value={lesson.statusCode} late={lesson.isLate} early={lesson.isEarlyLeave} />
                     : lesson.attendanceState === "NOT_STARTED"

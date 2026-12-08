@@ -108,11 +108,40 @@ class AttendanceIntegrationTests {
         assertEquals(200,teacher.call("POST",path("close"),null,true).statusCode());
         assertEquals("PENDING",roster().path("items").get(1).path("statusCode").asText());
         assertEquals(409,register(b,token).statusCode());
+        assertEquals(409,teacher.call("POST",path("finalize"),null,true).statusCode());
+        verification.checkPending();
         assertEquals(200,teacher.call("POST",path("finalize"),null,true).statusCode());
         var result=roster(); assertEquals("FINALIZED",result.path("lesson").path("attendanceState").asText());
         assertEquals("ABSENT",result.path("items").get(1).path("statusCode").asText());
         assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM attendance_histories h JOIN attendances a ON a.attendance_id=h.attendance_id WHERE a.lesson_id=?",Integer.class,lesson));
     }
+    @Autowired com.attenda.backend.attendance.AttendanceJobs jobs;
+
+    @Test void receptionHonorsTokyoDayAndClosesWithoutMarkingAbsences() throws Exception {
+        clock.advance(-86400);
+        assertEquals("LESSON_NOT_TODAY", node(teacher.call("POST",path("open"),rule(),true)).path("code").asText());
+        clock.value.set(BASE);
+        open();
+        clock.advance(86400);
+        jobs.closeExpiredLessons();
+        assertEquals("CLOSED",roster().path("lesson").path("attendanceState").asText());
+        assertEquals("PENDING",roster().path("items").get(0).path("statusCode").asText());
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM attendance_sessions WHERE lesson_id=? AND closed_at IS NULL",Integer.class,lesson));
+    }
+
+    @Test void repeatedLoginAttemptsAreLimitedForOneMinute() throws Exception {
+        Client guest = new Client();
+        String form = "loginId=throttle-fixture&password=wrong";
+        for (int i = 0; i < 5; i++)
+            assertEquals(401, guest.call("POST", "/api/auth/login", form, true).statusCode());
+        var limited = guest.call("POST", "/api/auth/login", form, true);
+        assertEquals(429, limited.statusCode());
+        assertEquals("60", limited.headers().firstValue("Retry-After").orElseThrow());
+        guest.login("student-b");
+        clock.advance(60);
+        assertEquals(401, guest.call("POST", "/api/auth/login", form, true).statusCode());
+    }
+
     @Test void authorizationCsrfAndEligibilityAreEnforced() throws Exception {
         Client guest=new Client(); assertEquals(401,guest.call("GET","/api/auth/me",null,false).statusCode());
         assertEquals(403,guest.call("POST","/api/auth/login","loginId=teacher-demo&password=wrong",false).statusCode());
@@ -259,7 +288,19 @@ class AttendanceIntegrationTests {
         var token=open().path("qrPayload").asText();register(a,token);var row=roster().path("items").get(0);String aid=row.path("attendanceId").asText(),initial=row.path("registeredAt").asText();
         var r=Map.of("statusCode","PENDING","isLate",false,"isEarlyLeave",false,"reason","確認のため未確認へ戻す","version",1);
         assertEquals(200,teacher.call("PATCH","/api/teacher/attendances/"+aid,r,true).statusCode());assertEquals(initial,roster().path("items").get(0).path("registeredAt").asText());
-        teacher.call("POST",path("close"),null,true);teacher.call("POST",path("finalize"),null,true);
+        assertEquals("TEACHER_REVIEW", node(register(a, token)).path("code").asText());
+        var lessons = node(a.call("GET", "/api/student/lessons?date=2026-10-20", null, false));
+        boolean found = false;
+        for (var item : lessons.path("items")) {
+            if (item.path("lessonId").asText().equals(Long.toString(lesson))) {
+                assertTrue(item.path("awaitingTeacher").asBoolean());
+                found = true;
+            }
+        }
+        assertTrue(found);
+        teacher.call("POST",path("close"),null,true);
+        verification.checkPending();
+        assertEquals(200, teacher.call("POST",path("finalize"),null,true).statusCode());
         var r2=new java.util.HashMap<>(r);r2.put("version",3);assertEquals(409,teacher.call("PATCH","/api/teacher/attendances/"+aid,r2,true).statusCode());
     }
     @Test void ruleFieldsAreReturnedAndPresenceIncludingNullLocksReissue() throws Exception {

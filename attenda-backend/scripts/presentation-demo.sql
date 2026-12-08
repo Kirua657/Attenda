@@ -3,6 +3,8 @@ DO $$
 DECLARE
     demo_password_hash varchar(255);
     demo_today date := (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo')::date;
+    -- 実演用の2限は投入直後から開始。学校時刻で再現する場合は fixed を指定。
+    live_demo boolean := current_setting('attenda.demo_mode', true) IS DISTINCT FROM 'fixed';
     demo_year integer := extract(year FROM demo_today);
     demo_teacher_user bigint;
     demo_teacher bigint;
@@ -34,7 +36,7 @@ BEGIN
     END IF;
 
     INSERT INTO academic_terms (academic_year, term_name, starts_on, ends_on)
-    VALUES (demo_year, '発表用学期', make_date(demo_year, 1, 1), make_date(demo_year, 12, 31))
+    VALUES (demo_year, '発表用学期', demo_today - 60, demo_today + 60)
     RETURNING term_id INTO demo_term;
 
     INSERT INTO classes (academic_year, class_name, grade, is_active)
@@ -65,7 +67,7 @@ BEGIN
         RETURNING student_id, student_no
     )
     INSERT INTO class_memberships (student_id, class_id, attendance_no, valid_from)
-    SELECT student_id, demo_class, right(student_no, 2)::smallint, make_date(demo_year, 1, 1)
+    SELECT student_id, demo_class, right(student_no, 2)::smallint, demo_today - 60
     FROM demo_students;
 
     INSERT INTO classrooms (classroom_name, current_layout_version, is_active)
@@ -92,11 +94,19 @@ BEGIN
             ) AS s(code, title, period_no, example_base_at)
             JOIN periods p ON p.period_no = s.period_no
         )
-        SELECT planned.*,
+        , timed AS (
+            SELECT code, title, period_no,
+                CASE WHEN live_demo AND code='DEMO-DB' THEN date_trunc('second', CURRENT_TIMESTAMP) ELSE starts_at END AS starts_at,
+                CASE WHEN live_demo AND code='DEMO-DB' THEN LEAST(CURRENT_TIMESTAMP + interval '90 minutes',
+                    (demo_today + 1)::timestamp AT TIME ZONE 'Asia/Tokyo') ELSE ends_at END AS ends_at,
+                CASE WHEN live_demo AND code='DEMO-DB' THEN date_trunc('second', CURRENT_TIMESTAMP) ELSE base_at END AS base_at
+            FROM planned
+        )
+        SELECT timed.*,
             CASE WHEN CURRENT_TIMESTAMP >= ends_at THEN 'CLOSED'
                  WHEN CURRENT_TIMESTAMP >= base_at THEN 'OPEN'
                  ELSE 'NOT_STARTED' END AS stage
-        FROM planned
+        FROM timed
         ORDER BY period_no
     LOOP
         INSERT INTO subjects (subject_code, subject_name, subject_type_id, is_active)
@@ -106,8 +116,38 @@ BEGIN
         VALUES (plan.code, demo_subject, demo_term, demo_class, demo_teacher, 15, 2, 3, 3, 3, true)
         RETURNING course_id INTO demo_course;
         INSERT INTO course_students (course_id, student_id, valid_from, assignment_source)
-        SELECT demo_course, student_id, make_date(demo_year, 1, 1), 'CLASS'
+        SELECT demo_course, student_id, demo_today - 60, 'CLASS'
         FROM class_memberships WHERE class_id = demo_class;
+        -- 6回の確定履歴、当日の1回、今後の8回で計15時限。
+        WITH dates AS (
+            SELECT n, demo_today + n * 7 AS day,
+                (demo_today + n * 7 + p.start_time) AT TIME ZONE 'Asia/Tokyo' AS start_at,
+                (demo_today + n * 7 + p.end_time) AT TIME ZONE 'Asia/Tokyo' AS end_at
+            FROM generate_series(-6,8) n CROSS JOIN periods p
+            WHERE n<>0 AND p.period_no=plan.period_no
+        ), history AS (
+            INSERT INTO lessons (course_id, teacher_id, period_no, lesson_date, starts_at, ends_at,
+                delivery_mode, execution_status, is_makeup, attendance_state, late_after_at,
+                attendance_base_at, early_leave_before_at, attendance_rule_note, attendance_rule_set_by_user_id,
+                attendance_rule_set_at, finalized_at, finalized_by_user_id)
+            SELECT demo_course, demo_teacher, plan.period_no, day, start_at, end_at,
+                'NORMAL', CASE WHEN n<0 THEN 'HELD' ELSE 'PLANNED' END, false,
+                CASE WHEN n<0 THEN 'FINALIZED' ELSE 'NOT_STARTED' END, start_at + interval '5 minutes',
+                CASE WHEN n<0 THEN start_at END, CASE WHEN n<0 THEN start_at + interval '30 minutes' END,
+                CASE WHEN n<0 THEN '発表用の確定履歴' END, CASE WHEN n<0 THEN demo_teacher_user END,
+                CASE WHEN n<0 THEN start_at END, CASE WHEN n<0 THEN end_at END,
+                CASE WHEN n<0 THEN demo_teacher_user END
+            FROM dates RETURNING lesson_id, lesson_date, starts_at, ends_at
+        )
+        INSERT INTO attendances (lesson_id, student_id, status_code, is_late, is_early_leave,
+            registered_at, registration_method, updated_at)
+        SELECT h.lesson_id, m.student_id, CASE WHEN d.n=-3 THEN 'ABSENT' ELSE 'PRESENT' END,
+            d.n=-2, false, CASE WHEN d.n<>-3 THEN h.starts_at +
+                CASE WHEN d.n=-2 THEN interval '7 minutes' ELSE interval '1 minute' END END,
+            CASE WHEN d.n<>-3 THEN 'MANUAL' END, h.ends_at
+        FROM history h JOIN dates d ON d.day=h.lesson_date
+        CROSS JOIN class_memberships m WHERE m.class_id=demo_class AND d.n<0;
+
         INSERT INTO lessons (course_id, teacher_id, classroom_id, seat_layout_version, period_no, lesson_date, starts_at, ends_at,
             delivery_mode, execution_status, is_makeup, attendance_state, late_after_at, attendance_base_at,
             early_leave_before_at, attendance_rule_note, attendance_rule_set_by_user_id, attendance_rule_set_at)

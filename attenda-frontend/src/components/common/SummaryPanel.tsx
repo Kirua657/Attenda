@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 import type { Summary } from "@/types/reporting";
 import styles from "@/components/student/StudentUi.module.css";
-const states: Record<string, string> = { READY: "卒研版ルールでの見込み", FORECAST_DISABLED: "見込みは非表示設定です", RULES_UNCONFIRMED: "学校規則の採用待ち", PLAN_INCOMPLETE: "学期全体の予定が不足", PLAN_UNDECIDED: "休講の取扱いが未決", MAKEUP_UNRESOLVED: "補講の対応が未確定", TARGET_UNCONFIRMED: "対象期間・確定記録の確認が必要", PAST_NOT_FINALIZED: "過去の授業に未確定あり" };
+const states: Record<string, string> = { READY: "設定された出席基準での見込み", FORECAST_DISABLED: "見込みは非表示設定です", RULES_UNCONFIRMED: "学校規則の採用待ち", PLAN_INCOMPLETE: "学期全体の予定が不足", PLAN_UNDECIDED: "休講の取扱いが未決", MAKEUP_UNRESOLVED: "補講の対応が未確定", TARGET_UNCONFIRMED: "対象期間・確定記録の確認が必要", PAST_NOT_FINALIZED: "過去の授業に未確定あり" };
 function StudentSummary({ data }: { data: Summary }) {
   const rate = data.currentRate;
   const counters = [
@@ -18,6 +18,8 @@ function StudentSummary({ data }: { data: Summary }) {
       <p className={`${styles.rate} ${rate === null ? styles.rateUnknown : data.belowRequiredRate ? styles.rateLow : ""}`}>
         {rate === null ? "未集計" : `${rate.toFixed(1)}%`}
       </p>
+      {rate !== null && <progress aria-label="現在の出席率" max={100} value={rate}
+        style={{ width: "100%", accentColor: data.belowRequiredRate ? "var(--student-red)" : "var(--student-green)" }} />}
       <p className={styles.meta}>集計対象 {data.effectivePeriods}時限 ／ 必要率 {data.requiredNumerator}/{data.requiredDenominator}</p>
       {data.belowRequiredRate && <p className={styles.rateLow}>現在の出席率が必要率を下回っています。</p>}
     </section>
@@ -31,7 +33,7 @@ function StudentSummary({ data }: { data: Summary }) {
     </section>
     <details className={`${styles.card} ${styles.details}`}>
       <summary>集計の内訳と条件</summary>
-      <p>卒研版の集計です。受験資格は未確定です。</p>
+      <p>設定された出席基準に基づく参考値です。受験資格は未確定です。</p>
       <ul>
         <li>確定した授業 {data.finalizedPeriods}時限 ／ 予定 {data.plannedTotalPeriods}時限</li>
         <li>公認欠席 {data.approvedAbsenceCount}回 ／ 特別欠席 {data.specialAbsenceCount}回</li>
@@ -54,11 +56,12 @@ export default function SummaryPanel({ endpoint, student = false }: { endpoint: 
   if (student) return <StudentSummary data={data} />;
   const value = (n: number | null) => n === null ? "確認中" : `${n}時限`;
   return <section className="panel"><h2>{data.subjectName}の出席状況</h2><p className="muted">{data.termName} / {data.displayName}</p>
-    <p className="notice">卒研版の集計です。最終受験資格は未確定です。</p>
-    <div className="stats"><div><span>現在の出席率</span><strong>{data.currentRate === null ? "未集計" : `${data.currentRate.toFixed(1)}%`}</strong><small>確定した実施分 {data.effectivePeriods}時限</small></div><div><span>必要出席率（開発用）</span><strong>{data.requiredNumerator}/{data.requiredDenominator}</strong></div><div><span>追加欠課可能時限数</span><strong>{value(data.remainingFullAbsences)}</strong></div></div>
+    <p className="notice">設定された出席基準に基づく参考値です。最終受験資格は未確定です。</p>
+    <div className="stats"><div><span>現在の出席率</span><strong>{data.currentRate === null ? "未集計" : `${data.currentRate.toFixed(1)}%`}</strong><small>確定した実施分 {data.effectivePeriods}時限</small></div><div><span>必要出席率</span><strong>{data.requiredNumerator}/{data.requiredDenominator}</strong></div><div><span>追加欠課可能時限数</span><strong>{value(data.remainingFullAbsences)}</strong></div></div>
     {data.belowRequiredRate && <p className="notice">途中経過では必要率を下回っています。最終的な受験可否を示すものではありません。</p>}
+    <details><summary>集計の内訳を見る</summary>
     <div className="table-scroll"><table style={{whiteSpace:"normal"}}><tbody>
-      <tr><th>確定実施 / 暫定有効時限</th><td>{data.finalizedPeriods} / {data.effectivePeriods}</td></tr>
+      <tr><th>実施済み授業数 / 集計対象数</th><td>{data.finalizedPeriods} / {data.effectivePeriods}</td></tr>
       <tr><th>出席 / 元の欠課</th><td>{data.presentCount} / {data.rawAbsentCount}</td></tr>
       <tr><th>公認欠席 / 特別欠席</th><td>{data.approvedAbsenceCount} / {data.specialAbsenceCount}</td></tr>
       <tr><th>遅刻 / 早退の記録</th><td>{data.lateCount}回 / {data.earlyLeaveCount}回</td></tr>
@@ -68,9 +71,9 @@ export default function SummaryPanel({ endpoint, student = false }: { endpoint: 
         <tr><th>早退による欠課</th><td>{data.earlyLeaveAbsenceCount}時限</td></tr>}
       <tr><th>換算後の欠課</th><td>{data.convertedAbsentCount}時限相当</td></tr>
       <tr><th>予定総数 / 個人の予定有効数</th><td>{data.plannedTotalPeriods} / {value(data.plannedEffectivePeriods)}</td></tr>
-      <tr><th>欠課上限からの余裕 Q</th><td>{value(data.absenceBudget)}</td></tr>
-      <tr><th>残り対象授業 R</th><td>{value(data.remainingTargetPeriods)}{data.remainingTargetPeriods === 0 && "（残り対象授業なし）"}</td></tr>
-    </tbody></table></div>
+      <tr><th>欠課上限までの残り</th><td>{value(data.absenceBudget)}</td></tr>
+      <tr><th>残りの授業数</th><td>{value(data.remainingTargetPeriods)}{data.remainingTargetPeriods === 0 && "（残り対象授業なし）"}</td></tr>
+    </tbody></table></div></details>
     <p><strong>見込みの状態：</strong>{states[data.forecastState] ?? "確認が必要です"}</p>
     <details><summary>計算の前提を確認する</summary><ul>{data.forecastAssumptions.map(s => <li key={s}>{s}</li>)}</ul><p>追加可能時限数は、欠課余裕と残り授業数の小さい方です。端数のある遅刻・早退が増えると変わります。</p></details>
   </section>;

@@ -27,7 +27,11 @@ date省略時は日本時間の今日です。授業の共通項目はフロン�
 
 更新前にGET /api/auth/csrfからtokenとheaderNameを取得し、そのヘッダーでPOST/PATCHを送ります。Cookieも毎回送信します。ログイン成功とログアウトでCSRFが更新されるため、フロントの共通関数は更新要求ごとに取り直します。JWTやlocalStorageによる認証へ変更しません。
 
+同じ接続元・ログインIDに対して、60秒間に5回失敗すると次の試行は429になります。Retry-Afterは秒数です。成功時に解除します。単一サーバーのメモリ内で管理します。
+
 ## 受付開始
+
+日本時間の授業当日から受付でき、授業終了時刻でQRは失効します。終了後は約5秒間隔の処理で受付終了に移します。未登録者の欠課への変更は教員の確定時だけです。NOT_CHECKED が残る間は確定時に409 CHECK_PENDINGを返します。本人確認待ちの確定は従来どおり可能です。
 
 初回はexpiresInSeconds（15～300、必須）、attendanceBaseAt、lateAfterAt、reasonを指定し、absentAfterAtは任意です。遅刻境界は基準時刻以降かつ授業終了より前にします。早退の境界は基準時刻から30分で計算します。旧クライアントの初回earlyLeaveBeforeAtを受理しても境界は上書きされません。
 
@@ -38,6 +42,8 @@ date省略時は日本時間の今日です。授業の共通項目はフロン�
 名簿の各学生には、QR受付を検査した場合に`verification`を返します。未検査はNOT_CHECKED、判定材料なしはUNAVAILABLE、検知なしはCLEAR、要確認はREVIEW_REQUIRED、教員確認済みはVERIFIEDです。担当教員または管理者が`verify`へ`reason`を送り、確認者・日時・理由を記録します。確認操作による出席状態・初回登録時刻の変更はありません。
 
 ## 出席登録と訂正
+
+登録成功時は科目名subjectName、時限periodNoも返します。初回時刻のあるPENDINGは教員確認中です。授業一覧ではawaitingTeacherをtrueとして、再登録は409 TEACHER_REVIEWを返します。
 
 登録者のIDはセッションから決めます。qrTokenが有効で、授業がOPENかつ本人がその日の対象者であることを確認します。期限はopenedAt <= 現在 < expiresAtです。登録時刻はロック取得後にサーバーのClockから採時します。同じ学生・授業は一度だけ登録できます。
 

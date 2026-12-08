@@ -26,8 +26,8 @@ API呼出先は/apiから始まる同一オリジンのURLです。Next.jsが既
 | /teacher | src/screens/teacher/TeacherHomePage.tsx | 担当授業一覧 |
 | /teacher/lessons/[lessonId] | src/screens/teacher/TeacherLessonPage.tsx | QR発行・名簿・終了・確定・訂正 |
 | /teacher-projection/[lessonId] | src/screens/teacher/TeacherProjectionPage.tsx | 教室のスクリーンに映すQRと残り時間 |
-| /admin | src/screens/admin/AdminHomePage.tsx | 実DBの登録件数 |
-| /development | src/components/ConnectionCheck.tsx | バック・DBへの接続確認 |
+| /admin | src/screens/admin/AdminHomePage.tsx | 設定手順・管理メニュー |
+| /development | src/components/ConnectionCheck.tsx | 開発時のみバック・DBへの接続確認 |
 | /student/courses と /student/courses/[courseId] | src/screens/student/StudentCoursesPage.tsx と StudentCoursePage.tsx | 本人の科目・集計・履歴タブ |
 | /student/history と /teacher/history | src/components/common/AttendanceHistory.tsx / src/screens/teacher/TeacherHistoryPage.tsx | 期間・科目検索、教員の変更履歴 |
 | /admin/students など | src/screens/admin/AdminManager.tsx | 入力確認付きの登録・変更・無効化・期間終了 |
@@ -58,11 +58,11 @@ Chromeが既に入っている場合は、ブラウザーの追加インスト�
 
 QRはブラウザー内で生成し、読取成功・画面離脱・停止操作・画面非表示時にはカメラを止めます。自動テストはQR画像を仮想カメラへ渡して読取を検証します。実機カメラの画角・許可・端末差は結合テスト担当が別途確認します。スマートフォンのカメラ検証にはHTTPSの接続が必要です。PCのlocalhostではカメラを利用できます。
 
-docs/team-guide.mdに各担当の最初の作業、docs/first-check.mdに教員と学生を別セッションで試す手順を記載しています。
+[チームガイド](../attenda-backend/docs/team-guide.md)に各担当の最初の作業、[初回確認](../attenda-backend/docs/first-check.md)に教員と学生を別セッションで試す手順を記載しています。
 
 ## 2026年12月2日の追加
 
-要件v1.2の訂正・履歴・集計・管理・座席を接続しました。詳細はdocs/completion-guide.mdを参照してください。
+要件v1.2の訂正・履歴・集計・管理・座席を接続しました。詳細は[実装範囲](../attenda-backend/docs/completion-guide.md)を参照してください。
 管理入力の項目定義はバックの/api/admin/resourcesで取得し、許可した入力だけを保存します。
 新規科目を選択した授業編成には科目区分の標準必要率を転記します。確認して保存してください。
 登録・変更は入力確認を経て保存し、更新競合時は再取得します。初期パスワードは保存後に消去します。

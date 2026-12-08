@@ -132,7 +132,7 @@ public class ReportingService {
         Map<String,Object> r=new LinkedHashMap<>();r.put("plannedTotalPeriods",planned);r.put("finalizedPeriods",finalized);r.put("effectivePeriods",effective);r.put("finalizedEffectivePeriods",effective);r.put("plannedEffectivePeriods",P);r.put("presentCount",present);r.put("approvedAbsenceCount",approved);r.put("specialAbsenceCount",special);r.put("rawAbsentCount",absent);r.put("lateCount",late);r.put("earlyLeaveCount",early);r.put("lateEquivalentCount",lateEquivalent);r.put("lateRemainder",lateEquivalent%interval);r.put("earlyLeaveRemainder",0);r.put("earlyLeaveAbsenceCount",earlyAbsences);r.put("convertedAbsentCount",converted);r.put("requiredNumerator",num);r.put("requiredDenominator",den);r.put("requiredAttendancePeriods",required);r.put("absenceLimit",limit);r.put("currentRate",effective==0?null:100.0*Math.max(0,effective-converted)/effective);r.put("absenceBudget",ready?limit-converted:null);r.put("remainingTargetPeriods",R);r.put("remainingFullAbsences",ready?Math.min(R,Math.max(0,limit-converted)):null);r.put("forecastState",state);r.put("calculationState","PROJECT_RULES");r.put("eligibility","NOT_FINALIZED");
         r.put("belowRequiredRate",effective>0&&(long)Math.max(0,effective-converted)*den<(long)effective*num);
         r.put("forecastAssumptions",List.of(
-            "卒研版のルールによる計算です。最終受験資格は未確定です。",
+            "設定された出席基準に基づく参考値です。最終受験資格は未確定です。",
             "公認欠席・特別欠席は本人の有効時限数から除きます。",
             "授業の基準時刻から30分未満の早退は欠課、30分以降は遅刻扱いです。",
             "通常の遅刻と遅刻扱いの早退は同じ時限で1回まで数え、" + interval + "回で欠課1時限に換算します。",

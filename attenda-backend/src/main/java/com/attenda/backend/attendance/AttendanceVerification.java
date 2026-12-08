@@ -2,19 +2,10 @@ package com.attenda.backend.attendance;
 
 import java.time.Clock;
 import java.time.OffsetDateTime;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.EnableScheduling;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.attenda.backend.auth.BrowserIdentity;
-
-@Configuration(proxyBeanMethods = false)
-@EnableScheduling
-@ConditionalOnProperty(name = "attenda.guard.checks-enabled", matchIfMissing = true)
-class AttendanceVerificationScheduling {}
 
 @Service
 public class AttendanceVerification {
@@ -50,7 +41,6 @@ public class AttendanceVerification {
             """, attendanceId, lessonId, studentId, sessionId, receivedAt, browserHash(cookie));
     }
 
-    @Scheduled(fixedDelayString = "${attenda.guard.check-delay-ms:3000}")
     @Transactional
     public void checkPending() {
         // 複数プロセスが同じDBを使用する場合も、判定バッチは同時に実行しない。

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/common/AuthProvider";
 import QrDisplay from "@/components/teacher/QrDisplay";
+import { today } from "@/lib/date";
 import { teacherApi } from "@/lib/teacher-api";
 import { ApiError } from "@/lib/api";
 import type { Qr } from "@/types/attendance";
@@ -14,6 +15,7 @@ export default function TeacherProjectionPage({ lessonId }: { lessonId: string }
   const { user, loading, error } = useAuth();
   const allowed = user?.role === "TEACHER" || user?.role === "ADMIN";
   const [qr, setQr] = useState<Qr | null>(null);
+  const [caption, setCaption] = useState("");
   const [message, setMessage] = useState("QRを準備しています…");
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState("");
@@ -27,6 +29,11 @@ export default function TeacherProjectionPage({ lessonId }: { lessonId: string }
   useEffect(() => {
     if (!allowed) return;
     const control = new AbortController();
+    void teacherApi.lessons(today(), control.signal)
+      .then(({ items }) => {
+        const lesson = items.find(item => item.lessonId === lessonId);
+        if (lesson && !control.signal.aborted) setCaption(`${lesson.periodNo ? lesson.periodNo + "限・" : ""}${lesson.subjectName}`);
+      }).catch(() => { /* 科目名を取得できなくてもQRの更新を続ける */ });
     let timer: ReturnType<typeof setTimeout>;
 
     async function refresh() {
@@ -77,7 +84,7 @@ export default function TeacherProjectionPage({ lessonId }: { lessonId: string }
       {fullscreenError && <p role="status">{fullscreenError}</p>}
     </div>}
     <div className={styles.content}>
-      <h1>出席用QRコード</h1>
+      <h1>{allowed && qr && caption ? `${caption} ｜ 出席受付中` : "出席用QRコード"}</h1>
       {allowed && qr ? <QrDisplay key={qr.qrPayload} qr={qr} projection /> :
         <p className={styles.status} role="status">
           {loading ? "確認中…" : allowed ? message : error ? "Attendaに接続できません。" : "教員画面から開いてください。"}

@@ -18,7 +18,7 @@ public class AttendanceRepository {
     public AttendanceRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
     private static final String SELECT = """
         SELECT l.*, c.class_id, s.subject_name, cl.class_name,
-            rule_user.display_name rule_set_by_name, a.status_code, a.left_at,
+            rule_user.display_name rule_set_by_name, a.status_code, a.left_at, a.registered_at IS NOT NULL AND a.status_code='PENDING' AS awaiting_teacher,
             COALESCE(a.is_late,false) is_late, COALESCE(a.is_early_leave,false) is_early_leave
         FROM lessons l JOIN courses c ON c.course_id=l.course_id
         JOIN subjects s ON s.subject_id=c.subject_id JOIN classes cl ON cl.class_id=c.class_id
@@ -36,7 +36,7 @@ public class AttendanceRepository {
     private Lesson lesson(ResultSet rs, int n) throws SQLException {
         return new Lesson(rs.getString("lesson_id"),rs.getString("course_id"),rs.getString("subject_name"),rs.getString("class_name"),
             rs.getObject("lesson_date",LocalDate.class),rs.getObject("period_no",Integer.class),date(rs,"starts_at"),date(rs,"ends_at"),
-            rs.getString("attendance_state"),rs.getString("execution_status"),status(rs),rs.getBoolean("is_late"),rs.getBoolean("is_early_leave"), date(rs,"attendance_base_at"),date(rs,"late_after_at"),date(rs,"absent_after_at"),"NOT_STARTED".equals(rs.getString("attendance_state")) ? null : departureBoundary(rs),rs.getString("attendance_rule_note"),rs.getString("rule_set_by_name"),date(rs,"attendance_rule_set_at"),rs.getString("classroom_id"),rs.getObject("seat_layout_version",Integer.class));
+            rs.getString("attendance_state"),rs.getString("execution_status"),status(rs),rs.getBoolean("is_late"),rs.getBoolean("is_early_leave"), date(rs,"attendance_base_at"),date(rs,"late_after_at"),date(rs,"absent_after_at"),"NOT_STARTED".equals(rs.getString("attendance_state")) ? null : departureBoundary(rs),rs.getString("attendance_rule_note"),rs.getString("rule_set_by_name"),date(rs,"attendance_rule_set_at"),rs.getString("classroom_id"),rs.getObject("seat_layout_version",Integer.class),rs.getBoolean("awaiting_teacher"));
     }
     List<Lesson> studentLessons(CurrentUser user, LocalDate day) {
         return jdbc.query(SELECT+"""

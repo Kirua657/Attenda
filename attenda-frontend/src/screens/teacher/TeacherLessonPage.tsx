@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { OpenInput, Qr, Roster, RosterStudent } from "@/types/attendance";
 import { teacherApi } from "@/lib/teacher-api";
 import { ApiError, errorMessage } from "@/lib/api";
-import { fromLocal, localInput, time } from "@/lib/date";
+import { fromLocal, localInput, time, today } from "@/lib/date";
 import { AttendanceBadge, StateBadge } from "@/components/common/StatusBadge";
 import QrDisplay from "@/components/teacher/QrDisplay";
 import CorrectionDialog from "@/components/teacher/CorrectionDialog";
@@ -111,7 +111,10 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
   const { lesson, items } = data;
   const scheduledStart = new Date(lesson.startsAt);
   const defaultLate = new Date(Math.min(scheduledStart.getTime() + 5 * 60_000, Date.parse(lesson.endsAt) - 1000));
-  const pending = items.filter(isPending).length;
+  const pendingStudents = items.filter(isPending);
+  const pending = pendingStudents.length;
+  const checking = items.filter(s => s.verification?.state === "NOT_CHECKED").length;
+  const cancelled = lesson.executionStatus === "CANCELLED";
   const recorded = items.length - pending;
   const needsReview = items.filter(student => student.verification?.state === "REVIEW_REQUIRED").length;
   const pendingOnly = rosterFilter === "pending";
@@ -140,10 +143,12 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
         <h1>{lesson.subjectName}</h1>
         <p className="muted">{lesson.lessonDate} ／ {lesson.className} ／ {time(lesson.startsAt)}〜{time(lesson.endsAt)}</p>
       </div>
-      <StateBadge value={lesson.attendanceState} />
+      {cancelled ? <span className="badge">休講</span> : <StateBadge value={lesson.attendanceState} />}
     </header>
     {error && <p role="alert" className="error">{error}</p>}
-    {state === "NOT_STARTED" && <section className="panel">
+    {cancelled && <p className="notice">休講のため、出席受付は行いません。</p>}
+    {!cancelled && state === "NOT_STARTED" && lesson.lessonDate > today() && <p className="notice">受付は授業当日から開始できます。</p>}
+    {!cancelled && state === "NOT_STARTED" && lesson.lessonDate <= today() && <section className="panel">
       <h2>出席受付</h2>
       <p className="muted">時刻は日本時間です。開始後は判定時刻が固定されます。</p>
       <form onSubmit={start}>
@@ -159,15 +164,21 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
         <button disabled={busy}>基準を確定して受付開始</button>
       </form>
     </section>}
+    {state === "OPEN" && needsReview > 0 && <p className="notice" role="status">
+      同じブラウザーで複数の登録がありました。<button className="secondary compact" onClick={() => showRoster("review")}>本人確認待ち {needsReview}人を見る</button>
+    </p>}
     {state === "OPEN" && <section className={`panel ${styles.phasePanel}`} aria-labelledby="reception-heading">
       <div className={styles.receptionHeader}>
         <h2 id="reception-heading">出席受付中</h2>
-        <button onClick={() => void change("close")} disabled={busy}>受付を終了</button>
+        <button onClick={() => {
+          if (window.confirm(`未登録・未確認は${pending}人です。受付を終了するとQRでの登録は再開できません。終了しますか？`)) void change("close");
+        }} disabled={busy}>受付を終了</button>
       </div>
       <dl className={styles.phaseCounts}>
         <div className={styles.phaseCount}>
           <dt>記録済み</dt>
           <dd><strong>{recorded}</strong><span> / {items.length}人</span></dd>
+          <dd>出席 {items.filter(s => s.statusCode === "PRESENT").length}人（うち遅刻 {items.filter(s => s.statusCode === "PRESENT" && s.isLate).length}人）</dd>
           <dd><progress value={recorded} max={items.length || 1} aria-label="出席の記録進捗" /></dd>
         </div>
         <CheckCount label="未登録・未確認" count={pending} action="未登録者を見る"
@@ -182,20 +193,25 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
         <CheckCount label="本人確認待ち" count={needsReview} action="本人確認待ちを見る"
           onClick={() => showRoster("review")} ariaLabel={`本人確認待ちの${needsReview}人を表示`} />
       </dl>
+      {checking > 0 && <p role="status">本人確認の検査中です（残り{checking}人）。完了後に確定できます。</p>}
       {confirming ? <div className="confirmation">
         <p>{pending > 0 ? `未登録・未確認の${pending}人を欠課として確定します。` : "現在の名簿で出席を確定します。"}</p>
+        {pending > 0 && <ul>{pendingStudents.map(s => <li key={s.studentId}>{s.studentNo}　{s.displayName}</li>)}</ul>}
         {needsReview > 0 && <p>本人確認待ちの{needsReview}人は、確定後も名簿から確認できます。</p>}
         <div className="actions">
-          <button disabled={busy} onClick={() => void change("finalize")}>
+          <button disabled={busy || checking > 0} onClick={() => void change("finalize")}>
             {pending > 0 ? "未登録者を欠課として確定する" : "出席を確定する"}</button>
           <button className="secondary" disabled={busy} onClick={() => setConfirming(false)}>戻る</button>
         </div>
-      </div> : <button disabled={busy} onClick={() => setConfirming(true)}>出席確定へ進む</button>}
+      </div> : <button disabled={busy || checking > 0} onClick={() => setConfirming(true)}>出席確定へ進む</button>}
     </section>}
     {state === "FINALIZED" && <dl className={styles.finalSummary} aria-label="確定済みの出席状況">
       {counts.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}<small>人</small></dd></div>)}
     </dl>}
     <div className={`${styles.workbench} ${state === "OPEN" ? styles.receiving : ""}`}>
+    {state === "OPEN" && needsReview > 0 && <p className="notice" role="status">
+      同じブラウザーで複数の登録がありました。<button className="secondary compact" onClick={() => showRoster("review")}>本人確認待ち {needsReview}人を見る</button>
+    </p>}
     {state === "OPEN" && <section className={`panel ${styles.qrPanel}`}>
       <h2>受付用QRコード</h2>
       {qr ? <QrDisplay key={qr.qrPayload} qr={qr} /> : <p className="muted">QRを準備しています…</p>}
@@ -243,7 +259,8 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
               <td>{student.attendanceNo ?? "—"}</td>
               <td>{student.studentNo}</td>
               <td><strong>{student.displayName}</strong></td>
-              <td><AttendanceBadge value={student.statusCode} late={student.isLate} early={student.isEarlyLeave} /></td>
+              <td>{student.registeredAt && isPending(student) ? <span className="badge">教員確認中</span> :
+                <AttendanceBadge value={student.statusCode} late={student.isLate} early={student.isEarlyLeave} />}</td>
               <td>{time(student.registeredAt)}</td>
               <td style={{ whiteSpace: "normal", minWidth: 100 }}>{student.remarks ?? "—"}</td>
               <td>{student.attendanceId && <div className={styles.tableActions}>

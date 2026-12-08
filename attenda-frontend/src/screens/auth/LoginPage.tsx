@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 import { home, useAuth } from "@/components/common/AuthProvider";
 export default function LoginPage() {
-  const router = useRouter(), { user, refresh } = useAuth();
+  const router = useRouter(), { user, refresh, sessionExpired } = useAuth();
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   useEffect(() => { if (user) router.replace(home(user)); }, [user, router]);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -17,8 +17,9 @@ export default function LoginPage() {
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
   return <main className="login-wrap"><div className="login-card"><p className="brand">Attenda</p><p className="eyebrow">出席管理Webシステム</p><h1>ログイン</h1><p className="muted">学校から案内されたアカウントでログインしてください。</p>
+    {sessionExpired && !error && <p role="status" className="notice">ログインの有効期限が切れました。もう一度ログインしてください。</p>}
     <form onSubmit={submit}><label>ログインID<input name="loginId" autoComplete="username" required maxLength={50} /></label>
       <label>パスワード<input name="password" type="password" autoComplete="current-password" required maxLength={200} /></label>
       {error && <p className="error" role="alert">{error}</p>}<button type="submit" disabled={busy}>{busy ? "確認中…" : "ログイン"}</button></form>
-    <Link className="subtle-link" href="/development">開発環境の接続確認</Link></div><p className="login-foot">日々の出席を、確かな記録に。</p></main>;
+    {process.env.NODE_ENV === "development" && <Link className="subtle-link" href="/development">開発環境の接続確認</Link>}</div><p className="login-foot">日々の出席を、確かな記録に。</p></main>;
 }

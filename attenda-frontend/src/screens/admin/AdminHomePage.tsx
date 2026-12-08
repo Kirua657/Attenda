@@ -36,6 +36,16 @@ const groups = [
 export default function AdminHomePage() {
   return <>
     <h1>管理ホーム</h1>
+    <details className="panel">
+      <summary>初めて設定するときの手順</summary>
+      <ol>
+        <li>学期、時限、クラスを登録します。</li>
+        <li>教員と学生を登録し、学生の所属クラスと出席番号を設定します。</li>
+        <li>科目区分と科目を用意し、授業編成で担当教員と出席基準を指定します。</li>
+        <li>授業に学生を追加し、時間割と教室の座席配置を設定します。</li>
+        <li>日付ごとの授業を作成し、受付開始前に座席を割り当てます。</li>
+      </ol>
+    </details>
     <div className={styles.homeGroups}>
       {groups.map(({ title, links }, index) => (
         <section key={title} className={index === 0 ? styles.priorityGroup : undefined}>
