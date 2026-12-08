@@ -66,8 +66,8 @@ test("教員のQR発行から学生のカメラ登録、確定、理由付き訂
     await expect(student.getByRole("heading", { name: "出席情報を登録しました" })).toBeVisible();
     expect(await student.evaluate(() => (window as unknown as { testTracks: MediaStreamTrack[] }).testTracks.every(t => t.readyState === "ended"))).toBe(true);
     await expect(teacher.getByRole("row").filter({ hasText: "検証用 学生A" })).toContainText("出席", { timeout: 10_000 });
-    teacher.once("dialog", dialog => dialog.accept());
     await teacher.getByRole("button", { name: "受付を終了", exact: true }).click();
+    await teacher.getByRole("dialog").getByRole("button", { name: "受付を終了する" }).click();
     await expect(teacher.getByRole("row").filter({ hasText: "検証用 学生B" })).toContainText("未登録・未確認");
     await teacher.getByRole("button", { name: "出席確定へ進む" }).click();
     await teacher.getByRole("button", { name: "未登録者を欠課として確定する" }).click();
@@ -103,4 +103,75 @@ test("カメラ拒否を案内し、画面を離れた後のカメラ開始も�
   await page.getByRole("button", { name: "カメラを開始" }).click();
   await page.getByRole("link", { name: "ホーム", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { testTracks: MediaStreamTrack[] }).testTracks?.every(t => t.readyState === "ended"))).toBe(true);
+});
+
+test("事後入力から訂正申請・差し戻し・再申請・承認、出席簿出力まで", async ({ browser, baseURL, request }, info) => {
+  const csrf = async () => {
+    const token = await (await request.get("/api/auth/csrf")).json();
+    return { [token.headerName]: token.token };
+  };
+  expect((await request.post("/api/auth/login", {
+    headers: await csrf(), form: { loginId: "admin-demo", password: password! },
+  })).ok()).toBe(true);
+  const jst = new Date(Date.now() + 9 * 3600000);
+  const day = new Date(Math.max(jst.getTime() - 86400000, Date.UTC(jst.getUTCFullYear(), 0, 1))).toISOString().slice(0, 10);
+  const newYear = day === jst.toISOString().slice(0, 10);
+  const start = (newYear ? "00:00:" : "09:" + jst.toISOString().slice(14, 17)) + jst.toISOString().slice(17, 23);
+  const fixture = await request.post("/api/admin/lessons/import", {
+    headers: await csrf(), data: [["DEV-C1", "DEV-T1", day, "1", start, newYear ? "00:01" : "10:45", "NORMAL"]],
+  });
+  expect(fixture.ok(), await fixture.text()).toBe(true);
+  const teacher = await browser.newPage({ baseURL });
+  const student = await browser.newPage({ baseURL, viewport: { width: 375, height: 812 } });
+  try {
+    await login(teacher, "teacher-demo");
+    const unfinished = await teacher.request.get("/api/teacher/lessons/unfinished");
+    const lessons = (await unfinished.json()).items as { lessonId: string; startsAt: string }[];
+    const lesson = lessons.find(l => Date.parse(l.startsAt) === Date.parse(day + "T" + start + "+09:00"));
+    expect(lesson).toBeDefined();
+    const inbox = teacher.locator("details").filter({ hasText: "未確定の授業" });
+    await inbox.locator("summary").click();
+    await inbox.locator(`a[href="/teacher/lessons/${lesson!.lessonId}"]`).click();
+    await teacher.getByLabel("事後入力の理由").fill("紙で記録したため");
+    await expect(teacher.getByText("基準を確定して受付開始")).toHaveCount(0);
+    await teacher.getByRole("button", { name: "事後入力用の名簿を作成" }).click();
+    await teacher.getByRole("button", { name: "出席確定へ進む" }).click();
+    await teacher.getByRole("button", { name: "未登録者を欠課として確定する" }).click();
+    await expect(teacher.getByRole("row").filter({ hasText: "検証用 学生A" })).toContainText("欠課");
+    await login(student, "student-a");
+    async function history(page: Page, role: string) {
+      await page.goto("/" + role + "/history");
+      await page.getByLabel("開始日").fill(day);
+      await page.getByLabel("最終日").fill(day);
+      await page.getByRole("button", { name: "検索", exact: true }).click();
+    }
+    await history(student, "student");
+    const card = student.locator(`article[data-lesson-id="${lesson!.lessonId}"]`);
+    for (const approve of [false, true]) {
+      await card.getByText("訂正を申請する").click();
+      await card.getByLabel("申請理由").fill(approve ? "紙の名簿に署名しました" : "出席しました");
+      await card.getByRole("button", { name: "申請を送信" }).click();
+      await expect(card).toContainText("訂正を申請中");
+      await teacher.reload();
+      await teacher.getByRole("button", { name: "申請を確認" }).click();
+      const dialog = teacher.getByRole("dialog");
+      if (approve) await dialog.getByLabel("基本区分").selectOption("PRESENT");
+      else await dialog.getByLabel("対応").selectOption("return");
+      await dialog.getByLabel(/学生への回答/).fill(approve ? "名簿で確認しました" : "記録方法を教えてください");
+      await dialog.getByRole("button", { name: approve ? "訂正して承認" : "差し戻す" }).click();
+      await expect(dialog).toHaveCount(0);
+      await student.getByRole("button", { name: "申請状況を更新" }).click();
+      await expect(card).toContainText(approve ? "名簿で確認しました" : "記録方法を教えてください");
+      await expect(card.locator(".badge")).toContainText(approve ? "出席" : "欠課");
+    }
+    expect(await student.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await history(teacher, "teacher");
+    for (const [label, ext] of [["Excel出力", "xlsx"], ["CSV出力", "csv"]]) {
+      const download = teacher.waitForEvent("download");
+      await teacher.getByRole("button", { name: label }).click();
+      const file = await download;
+      expect(file.suggestedFilename()).toBe(`出席簿_${day}_${day}.${ext}`);
+      await file.saveAs(info.outputPath("register." + ext));
+    }
+  } finally { await teacher.close(); await student.close(); }
 });

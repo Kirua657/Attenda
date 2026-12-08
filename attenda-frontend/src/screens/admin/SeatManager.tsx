@@ -110,7 +110,7 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
     try {
       const view = await api<SeatView>(paths.assignments, {
         method: "PUT",
-        body: { items: Object.entries(values).filter(([, seatId]) => seatId).map(([studentId, seatId]) => ({ studentId, seatId })) },
+        body: { revision: data?.revision, items: Object.entries(values).filter(([, seatId]) => seatId).map(([studentId, seatId]) => ({ studentId, seatId })) },
       });
       setData(view);
       setValues(storedAssignments(view));
@@ -125,9 +125,13 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
   const students = data ? [...data.seats.flatMap(seat => seat.student ? [seat.student] : []), ...data.unassigned]
     .sort((a, b) => (a.attendanceNo ?? 99999) - (b.attendanceNo ?? 99999) || a.studentNo.localeCompare(b.studentNo)) : [];
   const seats = data?.seats.filter(seat => seat.isActive) ?? [];
+  const outdated = data?.seats.filter(seat => seat.studentId && !seat.student && values[seat.studentId]) ?? [];
   const clearing = hasSavedSeats && !Object.values(values).some(Boolean);
 
   return <div className={styles.seatSteps}>
+    {data && error && <button className="secondary" disabled={busy} onClick={() => {
+      setData(null); setReload(value => value + 1);
+    }}>入力を破棄して再読み込み</button>}
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {!data || !record ? (error ? <button className="secondary" onClick={() => { setError(""); setReload(value => value + 1); }}>再読み込み</button> :
@@ -168,8 +172,16 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
       </section>
       <section className="panel">
         <h2>学生を席に割り当てる</h2>
+        {editable && outdated.length > 0 && <div className="notice">
+          <p>対象期間外の学生に割り当てられた座席が{outdated.length}件あります。解除内容を確認して保存してください。</p>
+          <button className="secondary" disabled={busy} onClick={() => {
+            const next = { ...values };
+            for (const seat of outdated) if (seat.studentId) delete next[seat.studentId];
+            setValues(next);
+          }}>対象外の割当だけを解除</button>
+        </div>}
         {seats.length === 0 || layoutDirty ? <p className="muted">教室と配置を保存すると、ここで座席を選べます。</p> :
-          students.length === 0 ? <p className="muted">この授業の対象学生がいません。<Link href="/admin/course-students">授業に学生を追加</Link></p> :
+          students.length === 0 && !hasSavedSeats ? <p className="muted">この授業の対象学生がいません。<Link href="/admin/course-students">授業に学生を追加</Link></p> :
             <>
               <div className="table-scroll"><table>
                 <thead><tr><th>出席番号</th><th>学生</th><th>座席</th><th>状態</th></tr></thead>
@@ -186,7 +198,7 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
                 </tr>)}</tbody>
               </table></div>
               {editable && <div className={`actions ${styles.seatActions}`}>
-                <button disabled={busy || !assignmentDirty} onClick={() => void saveAssignments()}>
+                <button disabled={busy || !assignmentDirty || outdated.length > 0} onClick={() => void saveAssignments()}>
                   {clearing ? "全員の割当解除を保存" : "当日の座席割当を保存"}
                 </button>
                 {assignmentDirty ? <button className="secondary" disabled={busy} onClick={() => setValues(saved)}>変更を取り消す</button> :

@@ -1,4 +1,5 @@
 "use client";
+import { useLessonClock } from "./useLessonClock";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { OpenInput, Qr, Roster, RosterStudent } from "@/types/attendance";
@@ -9,6 +10,7 @@ import { AttendanceBadge, StateBadge } from "@/components/common/StatusBadge";
 import QrDisplay from "@/components/teacher/QrDisplay";
 import CorrectionDialog from "@/components/teacher/CorrectionDialog";
 import SeatBoard from "@/components/teacher/SeatBoard";
+import RequestInbox from "@/components/teacher/RequestInbox";
 import AuditDialog from "@/components/teacher/AuditDialog";
 import VerificationDialog from "@/components/teacher/VerificationDialog";
 import styles from "./TeacherUi.module.css";
@@ -32,8 +34,10 @@ function CheckCount({ label, count, action, onClick, ariaLabel }: {
 
 export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
   const [data, setData] = useState<Roster | null>(null), [qr, setQr] = useState<Qr | null>(null);
+  const now = useLessonClock();
   const [error, setError] = useState(""), [busy, setBusy] = useState(false), [retry, setRetry] = useState(0);
-  const [confirming, setConfirming] = useState(false), [selected, setSelected] = useState<RosterStudent | null>(null);
+  const closeDialog = useRef<HTMLDialogElement>(null);
+  const [confirming, setConfirming] = useState(""), [selected, setSelected] = useState<RosterStudent | null>(null);
   const [filter, setFilter] = useState(""), [view, setView] = useState("roster"), [audit, setAudit] = useState<string | null>(null);
   const [rosterFilter, setRosterFilter] = useState<"all" | "pending" | "review">("all");
   const [verification, setVerification] = useState<RosterStudent | null>(null);
@@ -94,11 +98,18 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
   async function change(action: "close" | "finalize") {
     setBusy(true); setError("");
     try {
-      setData(await teacherApi[action](lessonId));
+      setData(action === "close" ? await teacherApi.close(lessonId) : await teacherApi.finalize(lessonId, confirming));
       setQr(null);
-      setConfirming(false);
+      setConfirming("");
       if (action === "finalize" && rosterFilter === "pending") setRosterFilter("all");
     }
+    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+  async function recordPast(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get("reason"));
+    setBusy(true); setError("");
+    try { setData(await teacherApi.recordPast(lessonId, reason)); }
     catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
   function start(e: React.FormEvent<HTMLFormElement>) {
@@ -114,6 +125,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
   const pendingStudents = items.filter(isPending);
   const pending = pendingStudents.length;
   const checking = items.filter(s => s.verification?.state === "NOT_CHECKED").length;
+  const ended = Date.parse(lesson.endsAt) <= now;
   const cancelled = lesson.executionStatus === "CANCELLED";
   const recorded = items.length - pending;
   const needsReview = items.filter(student => student.verification?.state === "REVIEW_REQUIRED").length;
@@ -133,7 +145,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
     setView("roster");
     setFilter("");
     setRosterFilter(kind);
-    setConfirming(false);
+    setConfirming("");
     rosterHeading.current?.focus();
   }
   return <>
@@ -148,7 +160,15 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
     {error && <p role="alert" className="error">{error}</p>}
     {cancelled && <p className="notice">休講のため、出席受付は行いません。</p>}
     {!cancelled && state === "NOT_STARTED" && lesson.lessonDate > today() && <p className="notice">受付は授業当日から開始できます。</p>}
-    {!cancelled && state === "NOT_STARTED" && lesson.lessonDate <= today() && <section className="panel">
+    {!cancelled && state === "NOT_STARTED" && ended && <section className="panel">
+      <h2>授業終了後の出席入力</h2>
+      <p>QR受付は終了しています。出席簿などの記録をもとに、学生ごとに入力してから確定します。</p>
+      <form onSubmit={recordPast}>
+        <label>事後入力の理由<input name="reason" required maxLength={240} placeholder="例：通信障害のため紙の出席簿で確認" /></label>
+        <button disabled={busy}>事後入力用の名簿を作成</button>
+      </form>
+    </section>}
+    {!cancelled && state === "NOT_STARTED" && !ended && lesson.lessonDate <= today() && <section className="panel">
       <h2>出席受付</h2>
       <p className="muted">時刻は日本時間です。開始後は判定時刻が固定されます。</p>
       <form onSubmit={start}>
@@ -170,9 +190,16 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
     {state === "OPEN" && <section className={`panel ${styles.phasePanel}`} aria-labelledby="reception-heading">
       <div className={styles.receptionHeader}>
         <h2 id="reception-heading">出席受付中</h2>
-        <button onClick={() => {
-          if (window.confirm(`未登録・未確認は${pending}人です。受付を終了するとQRでの登録は再開できません。終了しますか？`)) void change("close");
-        }} disabled={busy}>受付を終了</button>
+        <button onClick={() => closeDialog.current?.showModal()} disabled={busy}>受付を終了</button>
+        <dialog ref={closeDialog} aria-labelledby="close-title">
+          <h2 id="close-title">QR受付を終了しますか？</h2>
+          <p className="notice">未登録・未確認は <strong>{pending}人</strong> です。</p>
+          <p>終了するとQR受付は再開できません。確定までは名簿から手入力できます。</p>
+          <div className="actions">
+            <button className="secondary" onClick={() => closeDialog.current?.close()}>受付を続ける</button>
+            <button disabled={busy} onClick={() => { closeDialog.current?.close(); void change("close"); }}>受付を終了する</button>
+          </div>
+        </dialog>
       </div>
       <dl className={styles.phaseCounts}>
         <div className={styles.phaseCount}>
@@ -194,17 +221,19 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
           onClick={() => showRoster("review")} ariaLabel={`本人確認待ちの${needsReview}人を表示`} />
       </dl>
       {checking > 0 && <p role="status">本人確認の検査中です（残り{checking}人）。完了後に確定できます。</p>}
-      {confirming ? <div className="confirmation">
+      {confirming && confirming !== data.revision && <p className="notice" role="alert">名簿が更新されました。変更内容を確認してから再度進んでください。</p>}
+      {confirming && confirming === data.revision ? <div className="confirmation">
         <p>{pending > 0 ? `未登録・未確認の${pending}人を欠課として確定します。` : "現在の名簿で出席を確定します。"}</p>
         {pending > 0 && <ul>{pendingStudents.map(s => <li key={s.studentId}>{s.studentNo}　{s.displayName}</li>)}</ul>}
         {needsReview > 0 && <p>本人確認待ちの{needsReview}人は、確定後も名簿から確認できます。</p>}
         <div className="actions">
           <button disabled={busy || checking > 0} onClick={() => void change("finalize")}>
             {pending > 0 ? "未登録者を欠課として確定する" : "出席を確定する"}</button>
-          <button className="secondary" disabled={busy} onClick={() => setConfirming(false)}>戻る</button>
+          <button className="secondary" disabled={busy} onClick={() => setConfirming("")}>戻る</button>
         </div>
-      </div> : <button disabled={busy || checking > 0} onClick={() => setConfirming(true)}>出席確定へ進む</button>}
+      </div> : <button disabled={busy || checking > 0} onClick={() => setConfirming(data.revision)}>出席確定へ進む</button>}
     </section>}
+    {state === "FINALIZED" && <RequestInbox roster={data} onSaved={setData} />}
     {state === "FINALIZED" && <dl className={styles.finalSummary} aria-label="確定済みの出席状況">
       {counts.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}<small>人</small></dd></div>)}
     </dl>}

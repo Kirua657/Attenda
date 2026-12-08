@@ -21,7 +21,7 @@ export interface Verification {
   reviewerName: string | null;
   reviewReason: string | null;
 }
-export interface Roster { lesson: Lesson; items: RosterStudent[] }
+export interface Roster { revision: string; lesson: Lesson; items: RosterStudent[] }
 export interface Qr {
   lessonId: string; attendanceState: AttendanceState; qrPayload: string; expiresAt: string;
   validForMs: number; refreshAfterMs: number;

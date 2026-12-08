@@ -49,7 +49,7 @@ $env:SPRING_PROFILES_ACTIVE = 'dev'
 .\mvnw.cmd spring-boot:run
 ```
 
-起動時にFlywayが未適用のDB変更を反映します。V5まで適用すると業務テーブルは22件です。devでは架空データも追加します。ブラウザーでhttp://localhost:8080/api/healthを開き、statusがok、dbが1なら成功です。
+起動時にFlywayが未適用のDB変更を反映します。V6まで適用すると業務テーブルは23件です。devでは架空データも追加します。ブラウザーでhttp://localhost:8080/api/healthを開き、statusがok、dbが1なら成功です。
 
 | ログインID | 役割 | 用途 |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ SQLの参照部分はAttendanceRepository、受付・登録・訂正の一括保
 
 docs/team-guide.mdに担当と最初の依頼文、docs/api.mdに実装済みのAPI、docs/database.mdにDBの反映状況を記載しています。履歴の参照API、暫定集計、座席、管理CRUDを追加しました。docs/completion-guide.mdとdocs/api.mdで操作範囲と学校確認待ちを確認します。
 
-停止はCtrl+Cです。適用済みのV1〜V5は編集せず、新しいDB変更はV6以降を追加します。実運用でHTTPSへ公開する場合はSESSION_COOKIE_SECURE=trueを設定し、公開環境と学校の運用条件を別途確認します。
+停止はCtrl+Cです。適用済みのV1〜V6は編集せず、新しいDB変更はV7以降を追加します。実運用でHTTPSへ公開する場合はSESSION_COOKIE_SECURE=trueを設定し、公開環境と学校の運用条件を別途確認します。
 
 ## 2026年12月2日の追加
 

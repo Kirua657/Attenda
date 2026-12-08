@@ -46,6 +46,15 @@ public class AttendanceRepository {
             WHERE l.lesson_date=? AND c.is_active=true ORDER BY l.starts_at,l.lesson_id
             """,this::lesson,user.student(),day);
     }
+    List<Lesson> unfinished(CurrentUser user, OffsetDateTime now) {
+        String sql = SELECT + """
+            LEFT JOIN attendances a ON false
+            WHERE c.is_active AND l.execution_status <> 'CANCELLED' AND l.attendance_state <> 'FINALIZED'
+              AND (l.attendance_state='CLOSED' OR l.ends_at<=?)
+            """ + (user.admin() ? "" : " AND l.teacher_id=?") + " ORDER BY l.ends_at DESC,l.lesson_id";
+        return jdbc.query(sql,this::lesson,user.admin() ? new Object[]{now} : new Object[]{now, Long.valueOf(user.teacherId())});
+    }
+
     List<Lesson> teacherLessons(CurrentUser user, LocalDate day) {
         return jdbc.query(SELECT+" LEFT JOIN attendances a ON false WHERE l.lesson_date=? AND c.is_active=true"
             +(user.admin()?"":" AND l.teacher_id=?")+" ORDER BY l.starts_at,l.lesson_id",this::lesson,

@@ -24,26 +24,27 @@ async function call<T = AdminRow>(request: APIRequestContext, method: string, ur
 }
 async function create(request: APIRequestContext, resource: string, body: unknown) { return call(request, "POST", `/api/admin/${resource}`, body); }
 async function fixture(request: APIRequestContext) {
+  const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date());
+  const year = Number(date.slice(0, 4));
   const tag = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
   const types = await call<PageResult<AdminRow>>(request, "GET", "/api/admin/subject-types");
   const teacher = await create(request, "teachers", { teacherCode: `T${tag}`, displayName: `結合教員${tag}`, loginId: `qa-t-${tag}`, password, isActive: true });
-  const clazz = await create(request, "classes", { academicYear: 2026, className: `結合${tag}`, grade: 1, isActive: true });
-  const term = await create(request, "academic-terms", { academicYear: 2026, termName: `期${tag}`, startsOn: "2026-01-01", endsOn: "2026-12-31" });
+  const clazz = await create(request, "classes", { academicYear: year, className: `結合${tag}`, grade: 1, isActive: true });
+  const term = await create(request, "academic-terms", { academicYear: year, termName: `期${tag}`, startsOn: year + "-01-01", endsOn: (year + 1) + "-01-01" });
   const subject = await create(request, "subjects", { subjectCode: `S${tag}`, subjectName: `結合検証科目${tag}`, subjectTypeId: types.items[0].id, isActive: true });
   const course = await create(request, "courses", { courseCode: `C${tag}`, subjectId: subject.id, termId: term.id, classId: clazz.id, teacherId: teacher.id, plannedTotalPeriods: 0, requiredNumerator: 2, requiredDenominator: 3, lateConversionCount: 3, earlyConversionCount: 3, isActive: true });
   const readyCourse = await call(request, "PATCH", `/api/admin/courses/${course.id}`, { etag: course.etag, plannedTotalPeriods: 2 });
   const studentA = await create(request, "students", { studentNo: `A${tag}`, displayName: `結合学生A${tag}`, loginId: `qa-a-${tag}`, password, studentState: "ENROLLED", isActive: true });
   const studentB = await create(request, "students", { studentNo: `B${tag}`, displayName: `結合学生B${tag}`, loginId: `qa-b-${tag}`, password, studentState: "ENROLLED", isActive: true });
-  for (const [index, student] of [studentA, studentB].entries()) await create(request, "class-memberships", { studentId: student.id, classId: clazz.id, attendanceNo: index + 1, validFrom: "2026-01-01", validUntil: null });
-  await create(request, "course-students", { courseId: course.id, studentId: studentB.id, validFrom: "2026-01-01", validUntil: null, assignmentSource: "INDIVIDUAL", reason: "個別指定を保持" });
-  const bulk = await call<{ added: number; skipped: number }>(request, "POST", "/api/admin/course-students/from-class", { courseId: course.id, classId: clazz.id, validFrom: "2026-01-01", validUntil: null, reason: "クラスから追加" }); expect(bulk.added).toBe(1); expect(bulk.skipped).toBe(1);
+  for (const [index, student] of [studentA, studentB].entries()) await create(request, "class-memberships", { studentId: student.id, classId: clazz.id, attendanceNo: index + 1, validFrom: year + "-01-01", validUntil: null });
+  await create(request, "course-students", { courseId: course.id, studentId: studentB.id, validFrom: year + "-01-01", validUntil: null, assignmentSource: "INDIVIDUAL", reason: "個別指定を保持" });
+  const bulk = await call<{ added: number; skipped: number }>(request, "POST", "/api/admin/course-students/from-class", { courseId: course.id, classId: clazz.id, validFrom: year + "-01-01", validUntil: null, reason: "クラスから追加" }); expect(bulk.added).toBe(1); expect(bulk.skipped).toBe(1);
   const room = await create(request, "classrooms", { classroomName: `結合教室${tag}`, isActive: true });
   await call(request, "POST", `/api/admin/classrooms/${room.id}/layouts`, { rows: 1, columns: 2 });
   const timetable = await create(request, "timetables", { courseId: course.id, classroomId: room.id, dayOfWeek: 3, periodNo: "1", isActive: true });
-  const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date());
   const makeLesson = (day: string, start: string, end: string) => ({ courseId: course.id, timetableId: timetable.id, teacherId: teacher.id, classroomId: room.id, seatLayoutVersion: 1, periodNo: "1", lessonDate: day, startsAt: start, endsAt: end, deliveryMode: "NORMAL", executionStatus: "PLANNED", isMakeup: false, makeupForLessonId: null, cancellationScope: null, cancellationNote: null, planTreatment: "COUNT" });
   const lesson = await create(request, "lessons", {
-    ...makeLesson(date, new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() + 50 * 60_000).toISOString()),
+    ...makeLesson(date, new Date(Math.max(Date.now() - 60_000, Date.parse(date + "T00:00:00+09:00"))).toISOString(), date + "T23:59:59+09:00"),
     classroomId: null, seatLayoutVersion: null,
   });
   const tomorrow = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date(Date.now() + 86400_000));
@@ -90,8 +91,8 @@ test("管理から授業と座席を準備し、学生の履歴・集計と教�
     await teacher.getByRole("button", { name: "座席表", exact: true }).click();await expect(teacher.getByText(String(f.studentA.displayName), { exact: false })).toBeVisible();await teacher.getByRole("button", { name: "出席番号順一覧", exact: true }).click();
     await teacher.getByLabel("氏名・学生番号で絞込み").fill(String(f.studentA.studentNo));
     await expect(teacher.getByText("一覧の表示 1人 / 全体 2人")).toBeVisible();
-    teacher.once("dialog", dialog => dialog.accept());
     await teacher.getByRole("button", { name: "受付を終了", exact: true }).click();
+    await teacher.getByRole("dialog").getByRole("button", { name: "受付を終了する" }).click();
     const studentARow = teacher.getByRole("row").filter({ hasText: String(f.studentA.studentNo) });
     const studentBRow = teacher.getByRole("row").filter({ hasText: String(f.studentB.studentNo) });
     const pending = teacher.getByRole("button", { name: "未登録・未確認の1人を表示", exact: true });
@@ -105,7 +106,7 @@ test("管理から授業と座席を準備し、学生の履歴・集計と教�
     await expect(teacher.getByText("未登録・未確認の1人を欠課として確定します。")).toBeVisible();
     await teacher.getByRole("button", { name: "未登録者を欠課として確定する" }).click();
     await expect(studentARow).toBeVisible();
-    const row = teacher.getByRole("row").filter({ hasText: String(f.studentB.studentNo) });await expect(row).toContainText("欠課");await row.getByRole("button", { name: "訂正", exact: true }).click();await teacher.getByLabel("基本区分").selectOption("APPROVED_ABSENCE");await teacher.getByLabel("備考", { exact: true }).fill("本人の申請を確認した備考");await teacher.getByLabel("訂正理由").fill("公認欠席の申請を確認");await teacher.getByRole("button", { name: "理由を記録して保存" }).click();await expect(row).toContainText("公認欠席");await row.getByRole("button", { name: "変更履歴", exact: true }).click();await expect(teacher.getByRole("dialog")).toContainText("公認欠席の申請を確認");await teacher.getByRole("button", { name: "閉じる", exact: true }).click();
+    const row = teacher.getByRole("row").filter({ hasText: String(f.studentB.studentNo) });await expect(row).toContainText("欠課");await row.getByRole("button", { name: "訂正", exact: true }).click();await teacher.getByLabel("基本区分").selectOption("APPROVED_ABSENCE");await teacher.getByLabel("備考（学生にも表示）", { exact: true }).fill("本人の申請を確認した備考");await teacher.getByLabel("訂正理由").fill("公認欠席の申請を確認");await teacher.getByRole("button", { name: "理由を記録して保存" }).click();await expect(row).toContainText("公認欠席");await row.getByRole("button", { name: "変更履歴", exact: true }).click();await expect(teacher.getByRole("dialog")).toContainText("公認欠席の申請を確認");await teacher.getByRole("button", { name: "閉じる", exact: true }).click();
     await student.getByRole("link", { name: "対象科目", exact: true }).click();
     await expect(student.getByRole("heading", { name: "対象科目一覧" })).toBeVisible();
     await student.getByRole("article").filter({ hasText: String(f.subject.subjectName) }).getByRole("link", { name: "出席状況と履歴を見る" }).click();

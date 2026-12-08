@@ -61,11 +61,54 @@ public class AttendanceService {
         return lesson;
     }
     public List<Lesson> studentLessons(CurrentUser u, LocalDate day) { student(u); return repo.studentLessons(u,day); }
+    public List<Lesson> unfinished(CurrentUser user) {
+        teacher(user);
+        return repo.unfinished(user,now());
+    }
     public List<Lesson> teacherLessons(CurrentUser u, LocalDate day) { teacher(u); return repo.teacherLessons(u,day); }
     public Roster roster(CurrentUser u, long id) { teacherLesson(u,id,false); return new Roster(repo.detail(id),repo.roster(id)); }
+    private void requireActive(Map<String,Object> lesson) {
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT is_active FROM courses WHERE course_id=?",
+                Boolean.class, number(lesson,"course_id"))))
+            throw ApiException.conflict("COURSE_INACTIVE","無効な授業編成です。管理者に確認してください。");
+    }
+
+    private void initialize(CurrentUser u, long id, Map<String,Object> l, OpenRequest req, OffsetDateTime instant, String state) {
+            validateRule(req,l);
+            jdbc.update("""
+                UPDATE lessons SET attendance_state=?,execution_status='HELD',attendance_base_at=?,late_after_at=?,
+                absent_after_at=?,early_leave_before_at=?,attendance_rule_note=?,attendance_rule_set_by_user_id=?,attendance_rule_set_at=?
+                WHERE lesson_id=?
+                """,state,req.attendanceBaseAt(),req.lateAfterAt(),req.absentAfterAt(),
+                EarlyDeparture.boundary(req.attendanceBaseAt(), time(l,"ends_at")),req.reason().trim(),u.id(),instant,id);
+            jdbc.update("""
+                INSERT INTO attendances(lesson_id,student_id,status_code,is_late,is_early_leave,version,updated_at)
+                SELECT l.lesson_id,cs.student_id,'PENDING',false,false,0,? FROM lessons l
+                JOIN course_students cs ON cs.course_id=l.course_id AND cs.valid_from<=l.lesson_date
+                  AND (cs.valid_until IS NULL OR l.lesson_date<cs.valid_until)
+                WHERE l.lesson_id=? ON CONFLICT (lesson_id,student_id) DO NOTHING
+                """,instant,id);
+    }
+
+    public Roster recordPast(CurrentUser u, long id, String reason) {
+        var lesson = teacherLesson(u,id,true);
+        requireActive(lesson);
+        var instant = now();
+        var start = time(lesson,"starts_at");
+        var end = time(lesson,"ends_at");
+        if (!"NOT_STARTED".equals(lesson.get("attendance_state")) ||
+                "CANCELLED".equals(lesson.get("execution_status")) || instant.isBefore(end))
+            throw ApiException.conflict("PAST_ONLY","終了時刻を過ぎた未開始の授業だけ事後入力できます。");
+        var late = start.plusMinutes(5).isBefore(end) ? start.plusMinutes(5) : start;
+        var rule = new OpenRequest(null,start,late,null,null,"事後入力：" + reason);
+        initialize(u,id,lesson,rule,instant,"CLOSED");
+        return new Roster(repo.detail(id),repo.roster(id));
+    }
+
     public Qr open(CurrentUser u, long id, OpenRequest req, Set<String> supplied) {
         // 全更新で実施時限を先にロックする。登録・終了・再発行の競合もこの順序にそろえる。
         Map<String,Object> l=teacherLesson(u,id,true);
+        requireActive(l);
         OffsetDateTime instant=now();
         String state=(String)l.get("attendance_state");
         if("CANCELLED".equals(l.get("execution_status"))) throw ApiException.conflict("LESSON_CANCELLED","休講の授業は開始できません。");
@@ -76,20 +119,7 @@ public class AttendanceService {
         int ttl=req.expiresInSeconds()==null?60:req.expiresInSeconds();
         if(ttl<15 || ttl>300) throw ApiException.bad("QRの有効時間は15〜300秒で指定してください。");
         if("NOT_STARTED".equals(state)) {
-            validateRule(req,l);
-            jdbc.update("""
-                UPDATE lessons SET attendance_state='OPEN',execution_status='HELD',attendance_base_at=?,late_after_at=?,
-                absent_after_at=?,early_leave_before_at=?,attendance_rule_note=?,attendance_rule_set_by_user_id=?,attendance_rule_set_at=?
-                WHERE lesson_id=?
-                """,req.attendanceBaseAt(),req.lateAfterAt(),req.absentAfterAt(),
-                EarlyDeparture.boundary(req.attendanceBaseAt(), time(l,"ends_at")),req.reason().trim(),u.id(),instant,id);
-            jdbc.update("""
-                INSERT INTO attendances(lesson_id,student_id,status_code,is_late,is_early_leave,version,updated_at)
-                SELECT l.lesson_id,cs.student_id,'PENDING',false,false,0,? FROM lessons l
-                JOIN course_students cs ON cs.course_id=l.course_id AND cs.valid_from<=l.lesson_date
-                  AND (cs.valid_until IS NULL OR l.lesson_date<cs.valid_until)
-                WHERE l.lesson_id=? ON CONFLICT (lesson_id,student_id) DO NOTHING
-                """,instant,id);
+            initialize(u,id,l,req,instant,"OPEN");
         } else if("OPEN".equals(state)) {
             if(supplied.stream().anyMatch(k->!"expiresInSeconds".equals(k)))
                 throw ApiException.conflict("RULE_LOCKED","受付開始後は判定基準を変更できません。");
@@ -232,7 +262,7 @@ public class AttendanceService {
         jdbc.update("UPDATE lessons SET attendance_state='CLOSED' WHERE lesson_id=?",id);
         return new Roster(repo.detail(id),repo.roster(id));
     }
-    public Roster finalizeLesson(CurrentUser u, long id) {
+    public Roster finalizeLesson(CurrentUser u, long id, String revision) {
         Map<String,Object> l=teacherLesson(u,id,true);
         if(!"CLOSED".equals(l.get("attendance_state"))) throw ApiException.conflict("INVALID_STATE","受付終了後、未登録者を確認してから確定してください。");
         OffsetDateTime instant=now();
@@ -241,6 +271,9 @@ public class AttendanceService {
                 WHERE lesson_id=? AND check_state='NOT_CHECKED')
             """, Boolean.class, id)))
             throw ApiException.conflict("CHECK_PENDING", "本人確認の検査中です。検査完了後に確定してください。");
+        var snapshot = new Roster(repo.detail(id), repo.roster(id));
+        if (!snapshot.revision().equals(revision))
+            throw ApiException.conflict("STALE_ROSTER","名簿が更新されました。最新の内容を確認してから再度確定してください。");
         for(Long aid:jdbc.queryForList("SELECT attendance_id FROM attendances WHERE lesson_id=? AND status_code='PENDING'",Long.class,id)) {
             String before=repo.snapshot(aid);
             jdbc.update("UPDATE attendances SET status_code='ABSENT',is_late=false,is_early_leave=false,version=version+1,updated_at=? WHERE attendance_id=?",instant,aid);

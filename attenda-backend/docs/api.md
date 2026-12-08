@@ -12,16 +12,28 @@ APIのIDは文字列、日時はオフセット付きISO形式、表示は日本
 | GET | /api/student/lessons?date=YYYY-MM-DD | 本人の当日の授業。items配列 |
 | POST | /api/student/attendances | 本文qrTokenのみ。成功201 |
 | GET | /api/teacher/lessons?date=YYYY-MM-DD | 担当教員の授業。管理者は全対象。items配列 |
-| GET | /api/teacher/lessons/{id}/roster | 担当教員または管理者。lessonとitems配列 |
+| GET | /api/teacher/lessons/{id}/roster | 担当教員または管理者。lesson、items、revision |
 | POST | /api/teacher/lessons/{id}/open | 初回開始またはOPEN中のQR再発行 |
 | POST | /api/teacher/lessons/{id}/qr/current | 受付中のQR取得と15秒経過後の自動更新 |
 | POST | /api/teacher/attendances/{id}/verify | 要確認の登録を理由付きで確認済みにする |
 | POST | /api/teacher/lessons/{id}/close | OPENからCLOSEDへ。lessonとitems |
-| POST | /api/teacher/lessons/{id}/finalize | CLOSEDからFINALIZEDへ。lessonとitems |
+| POST | /api/teacher/lessons/{id}/finalize | 現在の名簿のrevisionが必須。CLOSEDからFINALIZEDへ |
+| GET | /api/teacher/lessons/unfinished | 有効な開講授業のうち、受付終了済みまたは終了時刻を過ぎた未確定分。休講を除く |
+| POST | /api/teacher/lessons/{id}/record-past | 事後入力。reason必須、240文字以内。終了時刻を過ぎた未開始分をQRなしでCLOSEDへ |
+| GET | /api/teacher/attendances/export | format=xlsx または csv。courseId、from、untilは任意。担当分、管理者は全件。上限3万行 |
+| POST | /api/student/attendances/{id}/requests | 本人の確定分のみ。version、reason必須。同じ記録の未処理申請は1件 |
+| GET | /api/teacher/correction-requests | 担当分の未処理申請。管理者は全件。lessonIdで絞り込み可 |
+| POST | /api/teacher/correction-requests/{id}/resolve | 申請IDを指定。decision、version、response必須。更新後の名簿を返す |
 | PATCH | /api/teacher/attendances/{id} | 理由付き訂正。lessonとitems |
 | GET | /api/admin/overview | 管理者のみ。studentCount,courseCount,lessonCount |
 
 date省略時は日本時間の今日です。授業の共通項目はフロントのsrc/types/attendance.tsとバックのAttendanceDtos.Lessonを参照します。学生用の一覧に他学生の名前や出席は含めません。
+
+## 名簿・座席の更新と訂正申請
+
+確定時は名簿、座席保存時は座席取得結果のrevisionをそのまま送ります。取得後に内容が変われば409 STALE_ROSTERまたはSTALE_SEATSになります。再取得して変更点を確認し、再送してください。無効な開講授業では受付開始と事後入力はできません。
+
+申請理由と回答は各1000文字以内です。APPROVEDには通常の訂正と同じ区分と遅刻・早退フラグ、必要な退出時刻や備考を送ります。回答は訂正理由を兼ねます。承認と記録変更は同時に保存します。RETURNEDでは出席記録は変更しません。学生の履歴には最新のrequestState、requestReason、requestResponseを返します。出席簿に備考・申請理由・回答は含みません。
 
 ## CSRFとログイン
 
@@ -78,7 +90,7 @@ date省略時は日本時間の今日です。授業の共通項目はフロン�
 | POST | /api/admin/course-students/from-class | クラスから一括追加。既存指定を保持。added,skipped |
 | GET/POST | /api/admin/classrooms/{id}/layouts | 配置版一覧・行列から新版作成 |
 | GET | /api/admin/lessons/{id}/seats | 管理者の当日座席確認 |
-| PUT | /api/admin/lessons/{id}/seat-assignments | items:[{studentId,seatId}]で集合を置換。開始前だけ |
+| PUT | /api/admin/lessons/{id}/seat-assignments | revisionとitems（studentId、seatIdの配列）で集合を置換。開始前だけ |
 
 管理resourceはstudents,teachers,classes,academic-terms,subject-types,subjects,courses,periods,timetables,class-memberships,course-students,classrooms,lessonsに限定します。
 一覧はitems,total,page,pageSize。pageは1から、pageSizeは1〜200、qは100文字以下です。from/until検索は両端の日付を含みます。

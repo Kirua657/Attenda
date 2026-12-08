@@ -149,3 +149,9 @@
 
 .account { display: flex; justify-content: center; margin-top: 24px; }
 .account button { min-height: 44px; }
+
+.brand::before {
+  content: ""; display: inline-block; width: 1.18em; height: 1.18em;
+  background: url("/icon.svg") center / contain no-repeat;
+  vertical-align: -.22em; margin-right: .32em;
+}

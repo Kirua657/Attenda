@@ -114,6 +114,13 @@ public class ManagementService {
             long course=number(v,"courseId");jdbc.queryForMap("SELECT course_id FROM courses WHERE course_id=? FOR UPDATE",course);
             jdbc.queryForList("SELECT lesson_id FROM lessons WHERE course_id=? ORDER BY lesson_id FOR UPDATE",course);
             if(old!=null&&(number(old,"courseId")!=course||number(old,"studentId")!=number(v,"studentId")))throw ApiException.bad("対象授業と学生は変更せず、期間を終了して別の対象者を登録してください。");
+            for (var assigned : Rows.query(jdbc,"""
+                SELECT l.lesson_date FROM lessons l JOIN seat_assignments s USING(lesson_id)
+                WHERE l.course_id=? AND s.student_id=? AND l.attendance_state='NOT_STARTED'
+                """,course,number(v,"studentId"))) {
+                if (!eligible(v,day(assigned,"lessonDate")))
+                    throw ApiException.conflict("SEATS_ASSIGNED", assigned.get("lessonDate")+"の座席割当を解除してから対象期間を変更してください。");
+            }
             for(Map<String,Object> lesson:Rows.query(jdbc,"SELECT lesson_date FROM lessons WHERE course_id=? AND attendance_state<>'NOT_STARTED'",course)){
                 LocalDate date=day(lesson,"lessonDate");if(eligible(v,date)!=(old!=null&&eligible(old,date)))throw ApiException.conflict("ROSTER_LOCKED","開始済み授業の対象期間は変更できません。");
             }
@@ -142,7 +149,7 @@ public class ManagementService {
             if(number(source,"lessonId")==id||Boolean.TRUE.equals(source.get("isMakeup"))||number(source,"courseId")!=number(v,"courseId")||!"CANCELLED".equals(source.get("executionStatus"))||!"REPLACE".equals(source.get("planTreatment")))throw ApiException.bad("同じ開講授業の、REPLACEに指定した元の休講を選んでください。");
             if(jdbc.queryForObject("SELECT count(*) FROM lessons WHERE makeup_for_lesson_id=? AND lesson_id<>?",Integer.class,number(v,"makeupForLessonId"),id)>0)throw ApiException.conflict("MAKEUP_DUPLICATE","この休講には既に補講があります。");
         }
-        if(old!=null&&(!Objects.equals(old.get("classroomId"),Objects.toString(v.get("classroomId"),null))||!Objects.toString(old.get("seatLayoutVersion"),"").equals(Objects.toString(v.get("seatLayoutVersion"),"")))&&jdbc.queryForObject("SELECT count(*) FROM seat_assignments WHERE lesson_id=?",Integer.class,id)>0)throw ApiException.conflict("SEATS_ASSIGNED","先にこの授業の座席割当を空にしてから教室・配置版を変更してください。");
+        if(old!=null&&(number(old,"courseId")!=number(v,"courseId") || !date.equals(day(old,"lessonDate")) || !Objects.equals(old.get("classroomId"),Objects.toString(v.get("classroomId"),null))||!Objects.toString(old.get("seatLayoutVersion"),"").equals(Objects.toString(v.get("seatLayoutVersion"),"")))&&jdbc.queryForObject("SELECT count(*) FROM seat_assignments WHERE lesson_id=?",Integer.class,id)>0)throw ApiException.conflict("SEATS_ASSIGNED","先にこの授業の座席割当を空にしてから授業・日付・教室・配置版を変更してください。");
     }
     public Map<String,Object> save(CurrentUser u,String name,Long id,Map<String,Object> body){
         admin(u);Resource r=resource(name);Map<String,Object> old=null;

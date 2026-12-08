@@ -28,6 +28,8 @@ public class AttendanceController {
     }
     private LocalDate day(LocalDate date) { return date==null?LocalDate.now(clock.withZone(ZoneId.of("Asia/Tokyo"))):date; }
     @GetMapping("/api/student/lessons") Items<Lesson> student(Authentication a, @RequestParam(required=false) LocalDate date) { return new Items<>(service.studentLessons(auth.current(a),day(date))); }
+    @GetMapping("/api/teacher/lessons/unfinished")
+    Items<Lesson> unfinished(Authentication a) { return new Items<>(service.unfinished(auth.current(a))); }
     @GetMapping("/api/teacher/lessons") Items<Lesson> teacher(Authentication a, @RequestParam(required=false) LocalDate date) { return new Items<>(service.teacherLessons(auth.current(a),day(date))); }
     @GetMapping("/api/teacher/lessons/{id}/roster") Roster roster(Authentication a,@PathVariable long id) { return service.roster(auth.current(a),id); }
     @PostMapping("/api/teacher/lessons/{id}/open") Qr open(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> r) {
@@ -54,7 +56,14 @@ public class AttendanceController {
         }
     }
     @PostMapping("/api/teacher/lessons/{id}/close") Roster close(Authentication a,@PathVariable long id) { return service.close(auth.current(a),id); }
-    @PostMapping("/api/teacher/lessons/{id}/finalize") Roster finalizeLesson(Authentication a,@PathVariable long id) { return service.finalizeLesson(auth.current(a),id); }
+    @PostMapping("/api/teacher/lessons/{id}/finalize") Roster finalizeLesson(Authentication a,@PathVariable long id,@RequestBody(required=false) Map<String,Object> body) {
+        return service.finalizeLesson(auth.current(a),id, body == null ? null : Input.text(body,"revision",64,true));
+    }
+    @PostMapping("/api/teacher/lessons/{id}/record-past")
+    Roster recordPast(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> body) {
+        Input.fields(body,"reason");
+        return service.recordPast(auth.current(a),id,Input.text(body,"reason",240,true));
+    }
     @PostMapping("/api/teacher/attendances/{id}/verify")
     Roster verify(Authentication a, @PathVariable long id, @RequestBody Map<String,Object> r) {
         Input.fields(r,"reason");

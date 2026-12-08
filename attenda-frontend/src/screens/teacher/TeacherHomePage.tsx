@@ -1,4 +1,7 @@
 "use client";
+import { useLessonClock } from "./useLessonClock";
+import RequestInbox from "@/components/teacher/RequestInbox";
+import UnfinishedLessons from "./UnfinishedLessons";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Lesson } from "@/types/attendance";
@@ -12,6 +15,7 @@ const lessonDate = new Intl.DateTimeFormat("ja-JP", { dateStyle: "full", timeZon
 const lessonTime = new Intl.DateTimeFormat("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" });
 export default function TeacherHomePage() {
   const [date, setDate] = useState(today), [items, setItems] = useState<Lesson[]>([]), [error, setError] = useState("");
+  const now = useLessonClock();
   const [course, setCourse] = useState("");
   const [loading, setLoading] = useState(true), [version, setVersion] = useState(0);
   useEffect(() => {
@@ -29,6 +33,8 @@ export default function TeacherHomePage() {
     {!loading && !error && <dl className={styles.metrics}>
       {counts.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}<small>件</small></dd></div>)}
     </dl>}
+    <RequestInbox key={version} />
+    <UnfinishedLessons version={version} />
     <section className="panel" aria-labelledby="schedule-title">
       <h2 id="schedule-title">{date === today() ? "本日の授業" : "この日の授業"}</h2>
       <div className={`toolbar ${styles.scheduleFilters}`}>
@@ -62,7 +68,7 @@ export default function TeacherHomePage() {
                   item.attendanceState === "FINALIZED" ? "出席記録を見る" :
                   item.attendanceState === "CLOSED" ? "出席を確認する" :
                   item.attendanceState === "OPEN" ? "受付状況を見る" :
-                  date > today() ? "授業予定を見る" : "出席受付を開く"}
+                  Date.parse(item.endsAt) <= now ? "事後入力へ" : date > today() ? "授業予定を見る" : "出席受付を開く"}
               </Link>
             </article>)}
           </div>

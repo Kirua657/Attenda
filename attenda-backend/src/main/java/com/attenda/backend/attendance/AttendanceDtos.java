@@ -16,7 +16,11 @@ public final class AttendanceDtos {
         boolean isLate, boolean isEarlyLeave, OffsetDateTime registeredAt, OffsetDateTime leftAt, int version,
         String remarks, String registrationMethod, Integer attendanceNo, Verification verification) {}
     public record Verification(String state, OffsetDateTime reviewedAt, String reviewerName, String reviewReason) {}
-    public record Roster(Lesson lesson, List<Student> items) {}
+    public record Roster(Lesson lesson, List<Student> items, String revision) {
+        public Roster(Lesson lesson, List<Student> items) {
+            this(lesson, items, AttendanceService.hash(lesson.lessonId() + ":" + items));
+        }
+    }
     public record OpenRequest(Integer expiresInSeconds, OffsetDateTime attendanceBaseAt, OffsetDateTime lateAfterAt,
         OffsetDateTime absentAfterAt, OffsetDateTime earlyLeaveBeforeAt, String reason) {}
     public record Qr(String lessonId, String attendanceState, String qrPayload, OffsetDateTime expiresAt,

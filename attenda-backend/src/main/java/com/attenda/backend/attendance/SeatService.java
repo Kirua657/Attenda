@@ -26,7 +26,9 @@ public class SeatService {
             """,id,Long.parseLong(l.get("classroomId").toString()),l.get("seatLayoutVersion"));}
         List<AttendanceDtos.Student> roster=repo.roster(id);
         for(Map<String,Object> s:seats){String student=(String)s.get("studentId");if(student!=null){assigned.add(student);roster.stream().filter(r->r.studentId().equals(student)).findFirst().ifPresent(r->s.put("student",r));}}
-        Map<String,Object> out=new LinkedHashMap<>();out.put("lesson",repo.detail(id));out.put("classroomName",l.get("classroomId")==null?null:jdbc.queryForObject("SELECT classroom_name FROM classrooms WHERE classroom_id=?",String.class,Long.parseLong(l.get("classroomId").toString())));out.put("seats",seats);out.put("unassigned",roster.stream().filter(r->!assigned.contains(r.studentId())).toList());return out;
+        Map<String,Object> out=new LinkedHashMap<>();
+        out.put("revision", AttendanceService.hash(id+":"+l.get("classroomId")+":"+l.get("seatLayoutVersion")+":"+seats+":"+roster));
+        out.put("lesson",repo.detail(id));out.put("classroomName",l.get("classroomId")==null?null:jdbc.queryForObject("SELECT classroom_name FROM classrooms WHERE classroom_id=?",String.class,Long.parseLong(l.get("classroomId").toString())));out.put("seats",seats);out.put("unassigned",roster.stream().filter(r->!assigned.contains(r.studentId())).toList());return out;
     }
     @Transactional(readOnly = true)
     public Object layouts(CurrentUser user, long classroomId) {
@@ -49,7 +51,10 @@ public class SeatService {
     }
     public Object assign(CurrentUser u,long id,Map<String,Object> body){
         if(!u.admin())throw ApiException.forbidden();Map<String,Object> l=lesson(u,id,true);if(!"NOT_STARTED".equals(l.get("attendanceState")))throw ApiException.conflict("SEATS_LOCKED","座席割当は授業の開始前に行ってください。");
-        Input.fields(body,"items");if(!(body.get("items") instanceof List<?> items)||items.size()>500)throw ApiException.bad("座席割当の件数を確認してください。");
+        Input.fields(body,"items","revision");
+        if (!view(u,id).get("revision").equals(body.get("revision")))
+            throw ApiException.conflict("STALE_SEATS","座席または名簿が更新されました。再読み込みしてから割り当ててください。");
+        if(!(body.get("items") instanceof List<?> items)||items.size()>500)throw ApiException.bad("座席割当の件数を確認してください。");
         Set<Long> students=new HashSet<>(),seats=new HashSet<>();List<long[]> assignments=new ArrayList<>();
         for(Object item:items){if(!(item instanceof Map<?,?> m)||!m.keySet().equals(Set.of("studentId","seatId")))throw ApiException.bad("割当の項目を確認してください。");long student=Input.id(m.get("studentId")),seat=Input.id(m.get("seatId"));
             if(!students.add(student)||!seats.add(seat))throw ApiException.conflict("SEAT_DUPLICATE","一人一席・一席一人で指定してください。");

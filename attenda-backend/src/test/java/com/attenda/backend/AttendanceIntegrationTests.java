@@ -85,6 +85,7 @@ class AttendanceIntegrationTests {
     Map<String,Object> rule() { return Map.of("expiresInSeconds",60,"attendanceBaseAt",BASE.toString(),"lateAfterAt",BASE.plusSeconds(20).toString(),"reason","検証用の初期基準"); }
     JsonNode open() throws Exception { var r=teacher.call("POST",path("open"),rule(),true); assertEquals(200,r.statusCode(),r.body()); return node(r); }
     HttpResponse<String> register(Client client,String token) throws Exception { return client.call("POST","/api/student/attendances",Map.of("qrToken",token),true); }
+    Map<String,String> revision() throws Exception { return Map.of("revision",roster().path("revision").asText()); }
     JsonNode roster() throws Exception { return node(teacher.call("GET",path("roster"),null,false)); }
     @BeforeEach void setup() throws Exception {
         assertTrue(jdbc.queryForObject("SELECT current_database()",String.class).endsWith("_test"),"統合テストは専用の末尾_testのDBで実行してください。");
@@ -110,7 +111,7 @@ class AttendanceIntegrationTests {
         assertEquals(409,register(b,token).statusCode());
         assertEquals(409,teacher.call("POST",path("finalize"),null,true).statusCode());
         verification.checkPending();
-        assertEquals(200,teacher.call("POST",path("finalize"),null,true).statusCode());
+        assertEquals(200,teacher.call("POST",path("finalize"),revision(),true).statusCode());
         var result=roster(); assertEquals("FINALIZED",result.path("lesson").path("attendanceState").asText());
         assertEquals("ABSENT",result.path("items").get(1).path("statusCode").asText());
         assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM attendance_histories h JOIN attendances a ON a.attendance_id=h.attendance_id WHERE a.lesson_id=?",Integer.class,lesson));
@@ -185,6 +186,58 @@ class AttendanceIntegrationTests {
         assertEquals(401,student.call("GET","/api/auth/me",null,false).statusCode());
         assertEquals(401,student.call("POST",authPath,form+temporary,true).statusCode());
         assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM password_events WHERE target_id=?",Integer.class,uid));
+    }
+
+    @Test void missedReceptionAndConcurrentFinalization() throws Exception {
+        String past=path("record-past");
+        var reason=Map.of("reason","紙の出席簿を確認");
+        assertEquals(409,teacher.call("POST",past,reason,true).statusCode());
+        clock.advance(3601);
+        assertEquals(403,new Client().login("teacher-other").call("POST",past,reason,true).statusCode());
+        String unresolved = "/api/teacher/lessons/unfinished";
+        String tag = "\"lessonId\":\""+lesson+"\"";
+        assertTrue(teacher.call("GET",unresolved,null,false).body().contains(tag));
+        assertFalse(new Client().login("teacher-other").call("GET",unresolved,null,false).body().contains(tag));
+        var result=node(teacher.call("POST",past,reason,true));
+        assertEquals("CLOSED",result.path("lesson").path("attendanceState").asText());
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM attendance_sessions WHERE lesson_id=?",Integer.class,lesson));
+        var old=revision();
+        var row=result.path("items").get(0);
+        var change=Map.of("statusCode","PRESENT","isLate",false,"isEarlyLeave",false,"version",0,"reason","紙で確認");
+        assertEquals(200,teacher.call("PATCH","/api/teacher/attendances/"+row.path("attendanceId").asText(),change,true).statusCode());
+        assertEquals("STALE_ROSTER",node(teacher.call("POST",path("finalize"),old,true)).path("code").asText());
+        assertEquals(200,teacher.call("POST",path("finalize"),revision(),true).statusCode());
+        assertFalse(teacher.call("GET",unresolved,null,false).body().contains(tag));
+        String export="/api/teacher/attendances/export?format=";
+        assertEquals(403,a.call("GET",export+"csv",null,false).statusCode());
+        assertTrue(teacher.call("GET",export+"csv",null,false).body().contains("学生番号"));
+        assertTrue(teacher.call("GET",export+"xlsx",null,false).body().startsWith("PK"));
+    }
+    @Test void studentRequestIsPrivateAndCanOnlyBeDecidedOnce() throws Exception {
+        open();
+        var row=roster().path("items").get(0);
+        String target="/api/student/attendances/"+row.path("attendanceId").asText()+"/requests";
+        var body=Map.of("reason","紙で提出しました","version",1);
+        assertEquals(409,a.call("POST",target,body,true).statusCode());
+        teacher.call("POST",path("close"),null,true);
+        teacher.call("POST",path("finalize"),revision(),true);
+        assertEquals(404,b.call("POST",target,body,true).statusCode());
+        assertEquals(200,a.call("POST",target,body,true).statusCode());
+        assertEquals(409,a.call("POST",target,body,true).statusCode());
+        String requests="/api/teacher/correction-requests";
+        var queued=node(teacher.call("GET",requests+"?lessonId="+lesson,null,false)).path("items").get(0);
+        String url=requests+"/"+queued.path("requestId").asText()+"/resolve";
+        var accept=Map.of("decision","APPROVED","response","紙で出席を確認","version",1,
+            "statusCode","PRESENT","isLate",false,"isEarlyLeave",false);
+        assertEquals(403,new Client().login("teacher-other").call("POST",url,accept,true).statusCode());
+        assertEquals(200,teacher.call("POST",url,accept,true).statusCode());
+        assertEquals(409,teacher.call("POST",url,accept,true).statusCode());
+        assertEquals("PRESENT",roster().path("items").get(0).path("statusCode").asText());
+        assertEquals(200,a.call("POST",target,Map.of("version",2,"reason","再確認"),true).statusCode());
+        String id=node(teacher.call("GET",requests+"?lessonId="+lesson,null,false)).path("items").get(0).path("requestId").asText();
+        assertEquals(200,teacher.call("POST",requests+"/"+id+"/resolve",Map.of("decision","RETURNED","response","詳細が必要です","version",2),true).statusCode());
+        assertEquals(2,roster().path("items").get(0).path("version").asInt());
+        assertEquals(200,a.call("GET","/api/student/attendances",null,false).statusCode());
     }
 
     @Test void authorizationCsrfAndEligibilityAreEnforced() throws Exception {
@@ -345,7 +398,7 @@ class AttendanceIntegrationTests {
         assertTrue(found);
         teacher.call("POST",path("close"),null,true);
         verification.checkPending();
-        assertEquals(200, teacher.call("POST",path("finalize"),null,true).statusCode());
+        assertEquals(200, teacher.call("POST",path("finalize"),revision(),true).statusCode());
         var r2=new java.util.HashMap<>(r);r2.put("version",3);assertEquals(409,teacher.call("PATCH","/api/teacher/attendances/"+aid,r2,true).statusCode());
     }
     @Test void ruleFieldsAreReturnedAndPresenceIncludingNullLocksReissue() throws Exception {
@@ -396,8 +449,11 @@ class AttendanceIntegrationTests {
         assertEquals(2, version.path("seatCount").asInt());
         var l=node(admin.call("GET","/api/admin/lessons/"+lesson,null,false));var update=admin.call("PATCH","/api/admin/lessons/"+lesson,Map.of("etag",l.path("etag").asText(),"classroomId",classroom,"seatLayoutVersion",1),true);assertEquals(200,update.statusCode(),update.body());
         var view=node(admin.call("GET","/api/admin/lessons/"+lesson+"/seats",null,false));String seat=view.path("seats").get(0).path("seatId").asText();String student=view.path("unassigned").get(0).path("studentId").asText();
-        assertEquals(200,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",Map.of("items",java.util.List.of(Map.of("studentId",student,"seatId",seat))),true).statusCode());
-        var duplicate=Map.of("items",java.util.List.of(Map.of("studentId",student,"seatId",seat),Map.of("studentId",view.path("unassigned").get(1).path("studentId").asText(),"seatId",seat)));
+        assertEquals(200,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",Map.of("revision",view.path("revision").asText(),"items",java.util.List.of(Map.of("studentId",student,"seatId",seat))),true).statusCode());
+        var stale = admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",Map.of("revision",view.path("revision").asText(),"items",java.util.List.of()),true);
+        assertEquals("STALE_SEATS",node(stale).path("code").asText());
+        var latest=node(admin.call("GET","/api/admin/lessons/"+lesson+"/seats",null,false));
+        var duplicate=Map.of("revision", latest.path("revision").asText(),"items",java.util.List.of(Map.of("studentId",student,"seatId",seat),Map.of("studentId",view.path("unassigned").get(1).path("studentId").asText(),"seatId",seat)));
         assertEquals(409,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",duplicate,true).statusCode());
         admin.call("POST","/api/admin/classrooms/"+classroom+"/layouts",Map.of("rows",2,"columns",2),true);
         assertEquals(2,node(teacher.call("GET",path("seats"),null,false)).path("seats").size());
