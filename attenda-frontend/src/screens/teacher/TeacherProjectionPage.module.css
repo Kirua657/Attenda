@@ -1,0 +1,34 @@
+.projection {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 56px 18px 16px;
+  background: #fff;
+  color: #172439;
+  text-align: center;
+  position: relative;
+}
+.controls {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-end: 16px;
+  text-align: end;
+}
+.controls p { background: #fff; margin: 6px 0 0; }
+.content h1 {
+  font-size: clamp(24px, 4vmin, 42px);
+  margin: 0 0 4px;
+}
+.content :global(.qr-display img) {
+  display: block;
+  width: min(80vw, 66dvh, 720px);
+  height: auto;
+  margin-inline: auto;
+  image-rendering: pixelated;
+}
+.content :global(.qr-countdown), .status {
+  font-size: clamp(19px, 3.1vmin, 32px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  margin: 4px 0 0;
+}

@@ -29,7 +29,11 @@
 .qrPanel { text-align:left; }
 .qrPanel :global(.qr-display) { margin:12px 0; }
 .qrPanel :global(.qr-display img) { display:block; width:100%; height:auto; max-width:280px; margin-inline:auto; }
-.qrPanel :global(.actions) button { flex:1; padding-inline:10px; }
+.qrPanel :global(.actions) button, .qrPanel :global(.actions) :global(.button) {
+  flex:1;
+  padding-inline:10px;
+  white-space:nowrap;
+}
 .receptionHeader { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .phasePanel h2 { margin:0; font-size:21px; }
 .phaseCounts {

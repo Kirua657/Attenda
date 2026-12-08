@@ -25,6 +25,7 @@ API呼出先は/apiから始まる同一オリジンのURLです。Next.jsが既
 | /student/scan | src/screens/student/StudentScanPage.tsx | QR読取・出席保存 |
 | /teacher | src/screens/teacher/TeacherHomePage.tsx | 担当授業一覧 |
 | /teacher/lessons/[lessonId] | src/screens/teacher/TeacherLessonPage.tsx | QR発行・名簿・終了・確定・訂正 |
+| /teacher-projection/[lessonId] | src/screens/teacher/TeacherProjectionPage.tsx | 教室のスクリーンに映すQRと残り時間 |
 | /admin | src/screens/admin/AdminHomePage.tsx | 実DBの登録件数 |
 | /development | src/components/ConnectionCheck.tsx | バック・DBへの接続確認 |
 | /student/courses と /student/courses/[courseId] | src/screens/student/StudentCoursesPage.tsx と StudentCoursePage.tsx | 本人の科目・集計・履歴タブ |

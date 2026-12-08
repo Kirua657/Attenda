@@ -200,7 +200,18 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
       <h2>受付用QRコード</h2>
       {qr ? <QrDisplay key={qr.qrPayload} qr={qr} /> : <p className="muted">QRを準備しています…</p>}
       {qrError && <p role="status">{qrError}</p>}
-      <div className="actions"><button className="secondary" onClick={() => void open({ expiresInSeconds: 20 })} disabled={busy}>QRを再発行</button></div>
+      <div className="actions">
+        <a className="button" href={`/teacher-projection/${encodeURIComponent(lessonId)}`}
+          target="_blank" rel="noopener noreferrer" onClick={event => {
+            if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+            const popup = window.open("", "_blank", "popup,width=900,height=820");
+            if (!popup) return;
+            event.preventDefault();
+            popup.opener = null;
+            popup.location.replace(event.currentTarget.href);
+          }}>QRを大きく表示</a>
+        <button className="secondary" onClick={() => void open({ expiresInSeconds: 20 })} disabled={busy}>QRを再発行</button>
+      </div>
     </section>}
     <section className="panel" id="attendance-roster" aria-labelledby="attendance-roster-heading">
       <div className="section-heading">
