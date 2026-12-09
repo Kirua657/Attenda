@@ -5,7 +5,11 @@ import Link from "next/link";
 import { api, errorMessage } from "@/lib/api";
 import { allRows } from "@/lib/admin-api";
 import type { AdminRow, SeatView } from "@/types/reporting";
-import { AttendanceBadge } from "@/components/common/StatusBadge";
+import SeatEditor, { type Arrangement } from "./SeatEditor";
+import { today } from "@/lib/date";
+import { stateLabels } from "@/components/common/StatusBadge";
+import type { AttendanceState } from "@/types/attendance";
+import css from "./Seating.module.css";
 import styles from "./AdminManager.module.css";
 
 type Layout = {
@@ -24,7 +28,12 @@ function storedAssignments(data: SeatView) {
   return Object.fromEntries(data.seats.flatMap(seat => seat.studentId ? [[seat.studentId, seat.seatId]] : []));
 }
 
-function Assignment({ lessonId, rooms, layoutRevision }: {
+function arrangement(data: SeatView): Arrangement {
+  return {assigned: storedAssignments(data),excluded:data.seats.filter(s=>s.excluded).map(s=>s.seatId)};
+}
+
+function Assignment({ lessonId, rooms, layoutRevision, back }: {
+  back: () => void;
   lessonId: string;
   rooms: AdminRow[];
   layoutRevision: number;
@@ -39,7 +48,9 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
   const [room, setRoom] = useState("");
   const [version, setVersion] = useState("");
   const [layouts, setLayouts] = useState<{ room: string; revision: number; items: Layout[]; error?: string } | null>(null);
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [draft,setDraft]=useState<Arrangement>({assigned:{},excluded:[]});
+  const values=draft.assigned;
+  const [reset,setReset]=useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,7 +65,7 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
         setRecord(lesson);
         setRoom(String(lesson.classroomId ?? ""));
         setVersion(String(lesson.seatLayoutVersion ?? ""));
-        setValues(storedAssignments(view));
+        setDraft(arrangement(view));
         setError("");
       }).catch(err => {
         if (!controller.signal.aborted) setError(errorMessage(err));
@@ -77,9 +88,21 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
   const editable = data?.lesson.attendanceState === "NOT_STARTED";
   const saved = data ? storedAssignments(data) : {};
   const hasSavedSeats = Object.keys(saved).length > 0;
-  const assignmentDirty = [...new Set([...Object.keys(saved), ...Object.keys(values)])]
+  const assignmentDirty = (data?.seats.some(s=>!!s.excluded!==draft.excluded.includes(s.seatId))??false) || [...new Set([...Object.keys(saved), ...Object.keys(values)])]
     .some(id => (values[id] || "") !== (saved[id] || ""));
   const layoutDirty = room !== String(record?.classroomId ?? "") || version !== String(record?.seatLayoutVersion ?? "");
+
+  const dirty=!!record&&(assignmentDirty||layoutDirty);
+  useEffect(()=>{
+    if(!dirty)return;
+    function warn(e:BeforeUnloadEvent){e.preventDefault();e.returnValue=true}
+    function guard(e:MouseEvent){
+      if(e.target instanceof Element && e.target.closest("a[href]") && !confirm("未保存の座席変更を破棄しますか？"))e.preventDefault();
+    }
+    window.addEventListener("beforeunload",warn);
+    document.addEventListener("click",guard,true);
+    return ()=>{window.removeEventListener("beforeunload",warn);document.removeEventListener("click",guard,true)};
+  },[dirty]);
 
   async function saveLayout(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -110,10 +133,10 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
     try {
       const view = await api<SeatView>(paths.assignments, {
         method: "PUT",
-        body: { revision: data?.revision, items: Object.entries(values).filter(([, seatId]) => seatId).map(([studentId, seatId]) => ({ studentId, seatId })) },
+        body: { revision: data?.revision, excludedSeatIds:draft.excluded, items: Object.entries(values).filter(([, seatId]) => seatId).map(([studentId, seatId]) => ({ studentId, seatId })) },
       });
       setData(view);
-      setValues(storedAssignments(view));
+      setDraft(arrangement(view));
       setNotice("座席割当を保存しました。");
     } catch (err) {
       setError(errorMessage(err));
@@ -124,11 +147,15 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
 
   const students = data ? [...data.seats.flatMap(seat => seat.student ? [seat.student] : []), ...data.unassigned]
     .sort((a, b) => (a.attendanceNo ?? 99999) - (b.attendanceNo ?? 99999) || a.studentNo.localeCompare(b.studentNo)) : [];
-  const seats = data?.seats.filter(seat => seat.isActive) ?? [];
+  const seats = data?.seats ?? [];
   const outdated = data?.seats.filter(seat => seat.studentId && !seat.student && values[seat.studentId]) ?? [];
   const clearing = hasSavedSeats && !Object.values(values).some(Boolean);
 
   return <div className={styles.seatSteps}>
+    <div className={css.current}>
+      <div><strong>{data?.lesson.subjectName}</strong>　{data?.lesson.className}　{data?.lesson.lessonDate} {data?.lesson.periodNo?data.lesson.periodNo+"限":""}　{data?.classroomName}</div>
+      <button className="secondary compact" disabled={busy} onClick={()=>{if(!dirty||confirm("未保存の座席変更を破棄しますか？"))back()}}>授業を変更</button>
+    </div>
     {data && error && <button className="secondary" disabled={busy} onClick={() => {
       setData(null); setReload(value => value + 1);
     }}>入力を破棄して再読み込み</button>}
@@ -136,9 +163,8 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
     {notice && <p className="notice" role="status">{notice}</p>}
     {!data || !record ? (error ? <button className="secondary" onClick={() => { setError(""); setReload(value => value + 1); }}>再読み込み</button> :
       <p aria-busy="true">授業の座席を読み込んでいます…</p>) : <>
-      <section className="panel">
-        <h2>教室と配置を選ぶ</h2>
-        <p className="muted">{data.lesson.subjectName} ／ {data.lesson.lessonDate}</p>
+      <details className={css.room} open={!seats.length}>
+        <summary>教室と座席配置の設定</summary>
         {!editable ? <p className="notice">受付を開始した授業です。{data.classroomName ?? "教室未設定"}の座席情報を確認できます。</p> :
           <form onSubmit={saveLayout}>
             <div className="form-grid">
@@ -169,40 +195,28 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
             <button disabled={busy || hasSavedSeats || assignmentDirty || !layoutDirty ||
               !currentLayouts?.items.some(layout => String(layout.layoutVersion) === version)}>教室と配置を保存</button>
           </form>}
-      </section>
-      <section className="panel">
-        <h2>学生を席に割り当てる</h2>
+      </details>
+      <section className={css.assign}>
+        {!editable&&<p className="notice">受付開始後のため、座席は閲覧のみです。</p>}
         {editable && outdated.length > 0 && <div className="notice">
           <p>対象期間外の学生に割り当てられた座席が{outdated.length}件あります。解除内容を確認して保存してください。</p>
           <button className="secondary" disabled={busy} onClick={() => {
             const next = { ...values };
             for (const seat of outdated) if (seat.studentId) delete next[seat.studentId];
-            setValues(next);
+            setDraft({...draft,assigned:next});
           }}>対象外の割当だけを解除</button>
         </div>}
         {seats.length === 0 || layoutDirty ? <p className="muted">教室と配置を保存すると、ここで座席を選べます。</p> :
           students.length === 0 && !hasSavedSeats ? <p className="muted">この授業の対象学生がいません。<Link href="/admin/course-students">授業に学生を追加</Link></p> :
             <>
-              <div className="table-scroll"><table>
-                <thead><tr><th>出席番号</th><th>学生</th><th>座席</th><th>状態</th></tr></thead>
-                <tbody>{students.map(student => <tr key={student.studentId}>
-                  <td>{student.attendanceNo ?? "—"}</td>
-                  <td>{student.studentNo} {student.displayName}</td>
-                  <td><select aria-label={`${student.displayName}の座席`} value={values[student.studentId] ?? ""}
-                    disabled={busy || !editable}
-                    onChange={event => setValues(current => ({ ...current, [student.studentId]: event.target.value }))}>
-                    <option value="">未割当</option>
-                    {seats.map(seat => <option key={seat.seatId} value={seat.seatId}>{seat.seatCode}</option>)}
-                  </select></td>
-                  <td><AttendanceBadge value={student.statusCode} late={student.isLate} early={student.isEarlyLeave} /></td>
-                </tr>)}</tbody>
-              </table></div>
-              {editable && <div className={`actions ${styles.seatActions}`}>
+              <SeatEditor key={data.revision+":"+reset} value={draft} seats={seats} students={students}
+                editable={editable} busy={busy} change={next=>{setDraft(next);setNotice("")}}/>
+              {editable && <div className={css.save}>
                 <button disabled={busy || !assignmentDirty || outdated.length > 0} onClick={() => void saveAssignments()}>
                   {clearing ? "全員の割当解除を保存" : "当日の座席割当を保存"}
                 </button>
-                {assignmentDirty ? <button className="secondary" disabled={busy} onClick={() => setValues(saved)}>変更を取り消す</button> :
-                  hasSavedSeats && <button className="secondary" disabled={busy} onClick={() => setValues({})}>全員を未割当にする</button>}
+                {assignmentDirty&&<button className="secondary" disabled={busy} onClick={()=>{setDraft(arrangement(data));setReset(v=>v+1);setNotice("")}}>変更を取り消す</button>}
+                {Object.keys(values).length>0&&<button className="secondary" disabled={busy} onClick={()=>{setDraft({...draft,assigned:{}});setReset(v=>v+1);setNotice("")}}>全員を未割当にする</button>}
               </div>}
             </>}
       </section>
@@ -210,9 +224,20 @@ function Assignment({ lessonId, rooms, layoutRevision }: {
   </div>;
 }
 
+type Option={lessonId:string;periodNo:number|null;className:string;subjectName:string;courseCode:string;
+  classroomName:string|null;teacher:string;start:string;attendanceState:AttendanceState;deliveryMode:string};
+type Options={items:Option[];previous:string|null;following:string|null};
+
 export default function SeatManager() {
   const [rooms, setRooms] = useState<AdminRow[]>([]);
-  const [lessons, setLessons] = useState<AdminRow[]>([]);
+  const [date,setDate]=useState(today);
+  const [filter,setFilter]=useState("");
+  const [group,setGroup]=useState("");
+  const [onlyReady,setOnlyReady]=useState(false);
+  const [options,setOptions]=useState<Options>();
+  const [loadError,setLoadError]=useState("");
+  const [retry,setRetry]=useState(0);
+  const [limit,setLimit]=useState(8);
   const [lesson, setLesson] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -221,12 +246,24 @@ export default function SeatManager() {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([allRows("classrooms", controller.signal), allRows("lessons", controller.signal)])
-      .then(([roomRows, lessonRows]) => { setRooms(roomRows); setLessons(lessonRows); })
+    allRows("classrooms", controller.signal).then(setRooms)
       .catch(err => { if (!controller.signal.aborted) setError(errorMessage(err)); });
     return () => controller.abort();
   }, []);
 
+  useEffect(()=>{
+    const c=new AbortController();
+    api<Options>("/api/admin/seat-options?date="+date,{signal:c.signal}).then(res=>{
+      if(!c.signal.aborted)setOptions(res);
+    }).catch(e=>{if(!c.signal.aborted)setLoadError(errorMessage(e))});
+    return ()=>c.abort();
+  },[date,retry]);
+  function moveDate(day:string){
+    if(!day||day===date)return;
+    setOptions(undefined);setLimit(8);setLoadError("");setDate(day);setGroup("");
+  }
+  const matches=options?.items.filter(l=>(!onlyReady||l.attendanceState==="NOT_STARTED")&&(!group||l.className===group)&&
+    [l.subjectName,l.teacher,l.courseCode,l.className,l.classroomName].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))??[];
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -250,16 +287,34 @@ export default function SeatManager() {
   return <>
     <h1>座席管理</h1>
     {error && <p className="error" role="alert">{error}</p>}
-    <section className="panel">
+    {!lesson ? <section className={css.picker}>
       <h2>授業を選ぶ</h2>
-      <label>割当対象の実施授業
-        <select value={lesson} onChange={event => setLesson(event.target.value)}>
-          <option value="">日付・時限・科目から選択</option>
-          {lessons.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+      <div className={css.row}>
+        <button className="secondary" disabled={!options?.previous} onClick={()=>moveDate(options!.previous!)}>‹ 前の授業日</button>
+        <input aria-label="授業日" type="date" value={date} onChange={e=>moveDate(e.target.value)}/>
+        <button className="secondary" disabled={!options?.following} onClick={()=>moveDate(options!.following!)}>次の授業日 ›</button>
+        <button className="secondary" onClick={()=>moveDate(today())}>今日</button>
+      </div>
+      <div className={css.row}>
+        <select aria-label="クラス" value={group} onChange={e=>{setGroup(e.target.value);setLimit(8)}}>
+          <option value="">すべてのクラス</option>
+          {Array.from(new Set(options?.items.map(l=>l.className))).sort().map(n=><option key={n}>{n}</option>)}
         </select>
-      </label>
-    </section>
-    {lesson && <Assignment key={lesson} lessonId={lesson} rooms={rooms} layoutRevision={layoutRevision} />}
+        <input type="search" placeholder="科目・教員・教室で検索" aria-label="授業を検索" value={filter} onChange={e=>{setFilter(e.target.value);setLimit(8)}}/>
+        <label className={css.check}><input type="checkbox" checked={onlyReady} onChange={e=>setOnlyReady(e.target.checked)}/>未開始のみ</label>
+      </div>
+      {loadError?<p role="alert">{loadError} <button onClick={()=>{setLoadError("");setRetry(v=>v+1)}}>再読み込み</button></p>:
+        !options?<p>授業を読み込んでいます…</p>:<>
+          <p className="muted">{matches.length?matches.length+"件の授業":options.items.length?"条件に合う授業がありません。":"この日に授業はありません。"}</p>
+          {matches.slice(0,limit).map(l=><button key={l.lessonId} data-lesson={l.lessonId} className={css.lesson} onClick={()=>setLesson(l.lessonId)}>
+            <b>{l.periodNo?l.periodNo+"限":"臨時"}<small>{l.start}〜</small></b>
+            <span><strong>{l.subjectName}</strong><small>{l.className} ／ {l.teacher} ／ {l.deliveryMode==="ONLINE"?"Web":l.classroomName??"教室未設定"} ・ {l.courseCode}</small></span>
+            <em>{l.attendanceState==="NOT_STARTED"?"座席を設定":stateLabels[l.attendanceState]+"・閲覧"} ›</em>
+          </button>)}
+          {matches.length>limit&&<button className="secondary" onClick={()=>setLimit(limit+8)}>さらに表示</button>}
+        </>}
+    </section> : <Assignment key={lesson} lessonId={lesson} rooms={rooms} layoutRevision={layoutRevision}
+      back={()=>{setLesson("");setOptions(undefined);setRetry(v=>v+1)}}/>}
     <details className="panel">
       <summary>教室の座席配置を設定する</summary>
       {notice && <p className="notice" role="status">{notice}</p>}

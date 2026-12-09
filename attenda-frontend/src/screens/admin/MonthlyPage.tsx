@@ -1,0 +1,224 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { api, errorMessage } from "@/lib/api";
+import { today } from "@/lib/date";
+import type { Board, Draft, Group, Slot, Lesson } from "./monthly-types";
+import css from "./Monthly.module.css";
+
+function dayOf(date:string){return new Date(date+"T12:00:00").getDay()}
+function dates(month:string){
+  const [year,m]=month.split("-").map(Number);
+  return Array.from({length:new Date(year,m,0).getDate()},(_,i)=>month+"-"+String(i+1).padStart(2,"0"));
+}
+const dayName=(day:string)=>Number(day.slice(-2))+"日（"+"日月火水木金土"[dayOf(day)]+"）";
+const base="/api/admin/monthly/";
+
+export default function MonthlyPage(){
+  const [groups,setGroups]=useState<Group[]>([]);
+  const [id,setId]=useState(""),[month,setMonth]=useState(()=>today().slice(0,7));
+  const [error,setError]=useState(""),[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false);
+  const [version,reload]=useState(0);
+  useEffect(()=>{
+    const c=new AbortController();
+    api<Group[]>(base+"classes",{signal:c.signal}).then(items=>{
+      if(c.signal.aborted)return;
+      setGroups(items);
+      setId(items[0]?.classId??"");
+      if(!items.length)setError("有効なクラスを登録してください。");
+    }).catch(e=>{if(!c.signal.aborted)setError(errorMessage(e))});
+    return ()=>c.abort();
+  },[]);
+  useEffect(()=>{
+    if(!dirty)return;
+    function warn(e:BeforeUnloadEvent){e.preventDefault();e.returnValue=true}
+    function guard(e:MouseEvent){
+      if(e.target instanceof Element && e.target.closest("a[href]") && !confirm("未保存の変更を破棄して移動しますか？"))e.preventDefault();
+    }
+    window.addEventListener("beforeunload",warn);
+    document.addEventListener("click",guard,true);
+    return ()=>{window.removeEventListener("beforeunload",warn);document.removeEventListener("click",guard,true)};
+  },[dirty]);
+  function leave(){
+    if(dirty&&!confirm("下書きに保存していない変更を破棄しますか？"))return false;
+    setDirty(false);return true;
+  }
+  const url=base+id+"/"+month;
+  return <>
+    <div className={css.heading}>
+      <h1>月間時間割</h1>
+      <label>対象クラス<select disabled={busy} value={id} onChange={e=>{if(leave())setId(e.target.value)}}>
+        {groups.map(g=><option key={g.classId} value={g.classId}>{g.academicYear}年度　{g.className}（{g.grade}年）</option>)}
+      </select></label>
+      <label>対象月<input type="month" min="2000-01" max="2999-12" disabled={busy} value={month}
+        onChange={e=>{if(e.target.value&&e.target.validity.valid&&leave())setMonth(e.target.value)}}/></label>
+    </div>
+    {error&&<p role="alert">{error} <Link href="/admin/classes">クラス管理</Link></p>}
+    {id&&<Loader key={url+":"+version} url={url} month={month} busy={busy} setBusy={setBusy}
+      dirty={dirty} setDirty={setDirty} retry={()=>{if(leave())reload(v=>v+1)}}/>}
+  </>;
+}
+type Props={url:string;month:string;busy:boolean;dirty:boolean;setBusy:(v:boolean)=>void;setDirty:(v:boolean)=>void;retry:()=>void};
+function Loader(props:Props){
+  const [data,setData]=useState<Board>(),[error,setError]=useState("");
+  useEffect(()=>{
+    const c=new AbortController();
+    api<Board>(props.url,{signal:c.signal}).then(setData).catch(e=>{if(!c.signal.aborted)setError(errorMessage(e))});
+    return ()=>c.abort();
+  },[props.url]);
+  if(error)return <p role="alert">{error} <button onClick={props.retry}>再試行</button></p>;
+  return data?<Editor {...props} initial={data}/>:<p>時間割を読み込んでいます…</p>;
+}
+
+function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{initial:Board}){
+  const [board,setBoard]=useState(initial);
+  const [slots,setSlots]=useState(initial.draft.slots);
+  const [undo,setUndo]=useState<Slot[][]>([]);
+  const [picked,pick]=useState(initial.courses[0]?.courseId??"");
+  const [search,setSearch]=useState(""),[notice,setNotice]=useState(""),[error,setError]=useState("");
+  const [edit,setEdit]=useState<Slot>(),[original,setOriginal]=useState<Slot>(),[live,setLive]=useState<Lesson>();
+  const dialog=useRef<HTMLDialogElement>(null),preview=useRef<HTMLDialogElement>(null);
+  const course=(id:string)=>board.courses.find(c=>c.courseId===id);
+  const teacher=(id:string)=>board.teachers.find(t=>t.teacherId===id)?.name??"担当を選択";
+  const place=(slot:Slot)=>slot.online?"Web":board.rooms.find(r=>r.roomId===slot.roomId)?.name??"教室未定";
+
+  const visible=board.courses.filter(c=>[c.subjectName,c.courseCode,c.typeName,teacher(c.teacherId)].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
+  const selected=visible.find(c=>c.courseId===picked);
+  const frequent=Math.min(3,visible.filter(c=>c.uses>0).length);
+  const days=dates(month);
+  function change(next:Slot[]){
+    setUndo([...undo.slice(-49),slots]);setSlots(next);setDirty(JSON.stringify(next)!==JSON.stringify(board.draft.slots));setNotice("");setError("");
+  }
+  function create(date:string,period:number,courseId=picked):Slot{
+    const c=course(courseId);
+    const usual=board.defaults.find(d=>d.courseId===courseId&&d.periodNo===period&&d.dayOfWeek===(dayOf(date)||7));
+    return {courseId,date,period,teacherId:c?.teacherId??"",roomId:usual?.roomId??c?.roomId??null,online:false};
+  }
+  function apply(slot:Slot,old?:Slot){
+    const c=course(slot.courseId);
+    if(!c||slot.date<c.startsOn||slot.date>c.endsOn)return "この日は授業の学期外です。";
+    const other=slots.filter(s=>s!==old);
+    if([...other,...board.lessons].some(s=>s.courseId===slot.courseId&&s.date===slot.date&&s.period===slot.period))return "同じ授業がこの時限にあります。";
+    change([...other,slot]);return "";
+  }
+  function details(slot?:Slot,lesson?:Lesson){
+    setEdit(slot);setOriginal(slot);setLive(lesson);setError("");dialog.current?.showModal();
+  }
+  async function save(){
+    setBusy(true);setNotice("");setError("");
+    try{
+      const draft=await api<Draft>(url,{method:"PUT",body:{revision:board.draft.revision,slots}});
+      setBoard({...board,draft});setDirty(false);setUndo([]);setNotice("下書きを保存しました。学生・教員にはまだ表示されません。");
+    }catch(e){setError(errorMessage(e))}
+    finally{setBusy(false)}
+  }
+  async function publish(){
+    preview.current?.close();setBusy(true);setError("");setNotice("");
+    try{
+      const result=await api<{added:number}>(url+"/publish?revision="+board.draft.revision,{method:"POST"});
+      setNotice(result.added+"件を公開しました。担当教員と履修者の予定に反映されました。");
+      setSlots([]);setUndo([]);setDirty(false);
+      setBoard(await api<Board>(url));
+    }catch(e){setError(errorMessage(e))}
+    finally{setBusy(false)}
+  }
+  const other=board.lessons.filter(l=>!board.periods.some(p=>p.number===l.period));
+  function published(l:Lesson){
+    return <button key={l.lessonId} className={css.live} onClick={()=>details(undefined,l)}>
+      {l.cancelled?"休講 ・ ":l.isMakeup?"補講 ・ ":""}{l.subjectName}<small>{l.online?"Web":l.room??"教室未定"} · {l.teacher}</small></button>;
+  }
+  function list(start:number,end?:number){
+    return visible.slice(start,end).map(c=><button key={c.courseId} aria-pressed={picked===c.courseId} onClick={()=>pick(c.courseId)}>
+      {c.subjectName}<small>{teacher(c.teacherId)} · {c.courseCode}</small></button>);
+  }
+  return <>
+    <div className={css.tools}>
+      <span className={css.label}>{dirty?"未保存":slots.length?"下書き保存済み":board.lessons.length?"公開済み":"新規作成"}{slots.length?"　追加 "+slots.length+"件":""}</span>
+      <button className="secondary compact" disabled={busy||!undo.length} onClick={()=>{
+        const prev=undo.at(-1)!;setSlots(prev);setUndo(undo.slice(0,-1));setDirty(JSON.stringify(prev)!==JSON.stringify(board.draft.slots));setError("");
+      }}>元に戻す</button>
+      <button className="secondary" disabled={busy||!dirty} onClick={save}>下書き保存</button>
+      <button className="secondary" disabled={busy||dirty} onClick={()=>window.location.assign(url+"/excel")}>Excel出力</button>
+      <button disabled={busy||dirty||!slots.length} onClick={()=>preview.current?.showModal()}>公開前に確認</button>
+    </div>
+    {dirty&&<p className={css.sub}>編集後は下書きを保存すると、Excel出力と公開ができます。</p>}
+    {error&&<p role="alert" className="error">{error} <button className="secondary compact" disabled={busy} onClick={retry}>再読み込み</button></p>}
+    {notice&&<p role="status" className="notice">{notice}</p>}
+    <fieldset disabled={busy} className={css.layout}>
+      <aside className={css.palette}>
+        <h2>授業を選ぶ</h2>
+        <input type="search" placeholder="科目・教員・区分を検索" aria-label="授業を検索" value={search} onChange={e=>setSearch(e.target.value)}/>
+        <div className={css.options}>
+          {!visible.length?<p>{search?"該当する授業がありません。":"この月の授業編成がありません。"}</p>:
+          search?list(0):<>
+            {visible[0].uses>0&&<h3>よく使う授業</h3>}
+            {list(0,frequent)}
+            {visible.length>frequent&&<h3>{frequent?"ほかの授業":"授業一覧"}</h3>}
+            {list(frequent)}
+          </>}
+        </div>
+        {selected&&<div className={css.info}>
+          <b>{selected.subjectName}</b>
+          <small>{selected.typeName} ／ 必要率 {selected.requiredNumerator}/{selected.requiredDenominator}</small>
+          <small>月内の履修者 {selected.students}人</small>
+          <small>担当　{teacher(selected.teacherId)}</small>
+        </div>}
+        <Link href="/admin/courses">授業編成を管理 →</Link>
+        <Link href="/admin/course-students">履修者を設定 →</Link>
+      </aside>
+      <section className={css.grid}>
+        <div className={css.legend}><b>{Number(month.slice(-2))}月</b>　<span>下書き</span>　公開済み {board.lessons.length}件</div>
+        <p className={css.hint}>{selected?"＋で「"+selected.subjectName+"」を配置。授業名を押すと詳細を開きます。":"授業を選んでから、表の＋を押してください。"}</p>
+        {!board.periods.length?<Link href="/admin/periods">時限を登録してください</Link>:
+        <div className={css.scroll}><table style={{minWidth:76+board.periods.length*124}}>
+          <thead><tr><th>日付</th>{board.periods.map(p=><th key={p.number}>{p.number}限<small>{p.start.slice(0,5)}〜{p.end.slice(0,5)}</small></th>)}</tr></thead>
+          <tbody>{days.map(day=><tr key={day} className={dayOf(day)%6===0?css.weekend:""}>
+            <th scope="row">{dayName(day)}</th>
+            {board.periods.map(p=>{
+              const matches=(s:Slot|Lesson)=>s.date===day&&s.period===p.number;
+              const saved=board.lessons.filter(matches),pending=slots.filter(matches);
+              return <td key={p.number}>{saved.map(published)}
+                {pending.map(s=><button key={s.courseId} className={css.draft} onClick={()=>details(s)}>
+                  {course(s.courseId)?.subjectName??"授業を再設定"}<small>{place(s)} · {teacher(s.teacherId)}</small>
+                </button>)}
+                <button className={saved.length+pending.length?css.extra:css.add} disabled={!selected}
+                  aria-label={dayName(day)+p.number+"限に追加"} onClick={()=>setError(apply(create(day,p.number)))}>＋</button>
+              </td>;
+            })}</tr>)}</tbody>
+        </table></div>}
+        {other.length>0&&<details><summary>臨時授業（{other.length}件）</summary>{other.map(l=><div key={l.lessonId}>{dayName(l.date)} {l.start}〜{l.finish}{published(l)}</div>)}</details>}
+      </section>
+    </fieldset>
+    <dialog ref={dialog} onClose={()=>setError("")}>
+      {live&&<><h2>{live.subjectName}</h2><p>{dayName(live.date)}　{live.start}〜{live.finish}</p>
+        <p>{live.teacher} ／ {live.online?"Web":live.room??"教室未定"} ／ {live.cancelled?"休講":"公開済み"}</p>
+        <p><Link href={"/admin/lessons?q="+encodeURIComponent(live.date)}>この日の授業を変更・休講にする →</Link></p></>}
+      {edit&&<><h2>{dayName(edit.date)} {edit.period}限の下書き</h2>
+        <label>授業<select value={edit.courseId} onChange={e=>setEdit(create(edit.date,edit.period,e.target.value))}>
+          {board.courses.map(c=><option key={c.courseId} value={c.courseId}>{c.subjectName} ／ {c.courseCode}</option>)}</select></label>
+        <label>担当教員<select value={edit.teacherId} onChange={e=>setEdit({...edit,teacherId:e.target.value})}>
+          {board.teachers.map(t=><option key={t.teacherId} value={t.teacherId}>{t.name}</option>)}</select></label>
+        <label>教室・実施形態<select value={edit.online?"web":edit.roomId??""}
+          onChange={e=>setEdit({...edit,online:e.target.value==="web",roomId:e.target.value==="web"?null:e.target.value||null})}>
+          <option value="">教室未定</option><option value="web">Web授業</option>
+          {board.rooms.map(r=><option key={r.roomId} value={r.roomId}>{r.name}</option>)}</select></label>
+        {error&&<p role="alert">{error}</p>}
+        <div className={css.tools}>
+          <button onClick={()=>{const issue=apply(edit,original);if(issue)setError(issue);else dialog.current?.close()}}>変更を反映</button>
+          <button className="secondary" onClick={()=>{change(slots.filter(s=>s!==original));dialog.current?.close()}}>下書きから外す</button>
+        </div></>}
+      <button className="secondary" onClick={()=>dialog.current?.close()}>閉じる</button>
+    </dialog>
+    <dialog ref={preview}>
+      <h2>{board.name}　{month.replace("-","年")}月</h2>
+      <p>下書き {slots.length}件を担当教員と各授業の履修者に公開します。公開済みの授業は維持されます。</p>
+      {board.courses.filter(c=>slots.some(s=>s.courseId===c.courseId)).map(c=>
+        <p key={c.courseId}><b>{c.subjectName}</b>（{c.courseCode}）　{slots.filter(s=>s.courseId===c.courseId).length}時限</p>)}
+      <details><summary>公開する授業の詳細</summary>
+        {slots.map(s=><p key={s.date+s.period+"/"+s.courseId}>{dayName(s.date)} {s.period}限　{course(s.courseId)?.subjectName} ／ {teacher(s.teacherId)} ／ {place(s)}</p>)}
+      </details>
+      <div className={css.tools}><button onClick={publish} disabled={busy}>この内容で公開</button>
+        <button className="secondary" onClick={()=>preview.current?.close()}>編集に戻る</button></div>
+    </dialog>
+  </>;
+}

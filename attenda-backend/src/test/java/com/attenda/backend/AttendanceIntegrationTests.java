@@ -99,6 +99,39 @@ class AttendanceIntegrationTests {
             """,Long.class,start,BASE.atOffset(ZoneOffset.UTC).plusHours(1),BASE.atOffset(ZoneOffset.UTC).plusSeconds(20));
         teacher=new Client().login("teacher-demo"); a=new Client().login("student-a"); b=new Client().login("student-b");
     }
+    @Test void monthlyDraftIsPrivateAndPublicationIsAtomic() throws Exception {
+        var admin=new Client().login("admin-demo");
+        var id=jdbc.queryForMap("SELECT class_id,course_id,teacher_id FROM courses WHERE course_code='DEV-C1'");
+        String url="/api/admin/monthly/"+id.get("class_id")+"/2026-11";
+        String mine="/api/student/monthly?month=2026-11";
+        assertEquals(403,a.call("GET",url,null,false).statusCode());
+        var initial=admin.call("GET",url,null,false);
+        assertEquals(200,initial.statusCode(),initial.body());
+        int rev=node(initial).path("draft").path("revision").asInt();
+        int before=node(a.call("GET",mine,null,false)).size();
+        String date=jdbc.queryForObject("""
+            SELECT d::date::text FROM generate_series(date '2026-11-01',date '2026-11-30','1 day') d
+            WHERE NOT EXISTS (SELECT FROM lessons WHERE lesson_date=d::date) LIMIT 1
+            """,String.class);
+        var slot=Map.of("date",date,"period",1,"courseId",id.get("course_id").toString(),
+            "teacherId",id.get("teacher_id").toString(),"online",true);
+        var save=Map.of("revision",rev,"slots",java.util.List.of(slot));
+        var res=admin.call("PUT",url,save,true);
+        assertEquals(200,res.statusCode(),res.body());
+        assertEquals(409,admin.call("PUT",url,save,true).statusCode());
+        assertEquals(before,node(a.call("GET",mine,null,false)).size());
+        var pub=admin.call("POST",url+"/publish?revision="+(rev+1),null,true);
+        assertEquals(200,pub.statusCode(),pub.body());
+        assertEquals(before+1,node(a.call("GET",mine,null,false)).size());
+        assertEquals(409,admin.call("POST",url+"/publish?revision="+(rev+1),null,true).statusCode());
+        var second=new java.util.HashMap<String,Object>(slot);
+        second.put("date",date.endsWith("30")?"2026-11-29":"2026-11-30");
+        var collision=Map.of("revision",rev+2,"slots",java.util.List.of(second,slot));
+        assertEquals(200,admin.call("PUT",url,collision,true).statusCode());
+        assertEquals(409,admin.call("POST",url+"/publish?revision="+(rev+3),null,true).statusCode());
+        assertEquals(before+1,node(a.call("GET",mine,null,false)).size());
+        assertEquals(2,node(admin.call("GET",url,null,false)).path("draft").path("slots").size());
+    }
     @Test void completeFlowKeepsPendingUntilFinalized() throws Exception {
         String token=open().path("qrPayload").asText();
         assertNotEquals(token,jdbc.queryForObject("SELECT token_hash FROM attendance_sessions WHERE lesson_id=?",String.class,lesson));
@@ -455,6 +488,18 @@ class AttendanceIntegrationTests {
         var latest=node(admin.call("GET","/api/admin/lessons/"+lesson+"/seats",null,false));
         var duplicate=Map.of("revision", latest.path("revision").asText(),"items",java.util.List.of(Map.of("studentId",student,"seatId",seat),Map.of("studentId",view.path("unassigned").get(1).path("studentId").asText(),"seatId",seat)));
         assertEquals(409,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",duplicate,true).statusCode());
+        String spare=view.path("seats").get(1).path("seatId").asText();
+        String saveUrl="/api/admin/lessons/"+lesson+"/seat-assignments";
+        var assignment=java.util.List.of(Map.of("studentId",student,"seatId",seat));
+        String rev=latest.path("revision").asText();
+        assertEquals(400,admin.call("PUT",saveUrl,Map.of("revision",rev,"items",assignment,"excludedSeatIds",java.util.List.of(seat)),true).statusCode());
+        var updateSeats=admin.call("PUT",saveUrl,Map.of("revision",rev,"items",assignment,"excludedSeatIds",java.util.List.of(spare)),true);
+        assertEquals(200,updateSeats.statusCode(),updateSeats.body());
+        var excluded=node(teacher.call("GET",path("seats"),null,false)).path("seats").get(1);
+        assertTrue(excluded.path("excluded").asBoolean());
+        assertFalse(excluded.path("isActive").asBoolean());
+        assertEquals(200,admin.call("GET","/api/admin/seat-options?date=2026-10-20",null,false).statusCode());
+        assertEquals(403,a.call("GET","/api/admin/seat-options?date=2026-10-20",null,false).statusCode());
         admin.call("POST","/api/admin/classrooms/"+classroom+"/layouts",Map.of("rows",2,"columns",2),true);
         assertEquals(2,node(teacher.call("GET",path("seats"),null,false)).path("seats").size());
         open();assertEquals(409,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",Map.of("items",java.util.List.of()),true).statusCode());assertEquals(403,a.call("GET",path("seats"),null,false).statusCode());

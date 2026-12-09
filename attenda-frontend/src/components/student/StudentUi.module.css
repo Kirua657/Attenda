@@ -43,7 +43,7 @@
   max-width: 38rem;
   margin-inline: auto;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 7px 9px calc(7px + env(safe-area-inset-bottom, 0px));
   background: white;
@@ -147,8 +147,6 @@
 .shell :global(.status-ABSENT) { color: var(--student-red); background: #fae9ed; }
 @media (max-width: 350px) { .main, .header { padding-inline: 14px; } }
 
-.account { display: flex; justify-content: center; margin-top: 24px; }
-.account button { min-height: 44px; }
 
 .brand::before {
   content: ""; display: inline-block; width: 1.18em; height: 1.18em;

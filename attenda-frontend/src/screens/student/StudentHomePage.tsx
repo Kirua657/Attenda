@@ -68,6 +68,7 @@ export default function StudentHomePage() {
     <section className={styles.schedule} aria-labelledby="student-schedule">
       <div className={styles.scheduleHeader}>
         <h2 id="student-schedule">{active ? "ほかの授業" : isToday ? "本日の予定" : "この日の予定"}</h2>
+        <Link className={styles.textLink} href="/student/monthly">月間時間割</Link>
         <details className={styles.dateFilter}>
           <summary>表示日を変更</summary>
           <label>表示日<input type="date" value={date} onChange={e => {

@@ -1,0 +1,60 @@
+.feature,.heading,.tools {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.feature {justify-content:space-between;padding:24px;background:#e1f2f2;border:1px solid #bddfe2;border-radius:14px;margin:20px 0 10px}
+.feature h2 {margin-bottom:6px;font-size:23px}
+.feature p,.sub,.hint {color:#50647a;font-size:14px;margin:0}
+.sub {margin:10px 0 18px}
+.settings {padding:16px 0;border-top:1px solid var(--line)}
+.settings summary {font-weight:700;cursor:pointer}
+.settings[open] summary {margin-bottom:14px}
+.heading {align-items:end;gap:14px}
+.heading h1 {margin:0 auto 0 0;align-self:center}
+.heading label {margin:0;font-size:13px;max-width:100%}
+.heading select {max-width:310px}
+.tools {margin:18px 0 12px;gap:8px}
+.tools button {font-size:14px;padding:9px 13px}
+.label {margin-right:auto;font-weight:bold;color:#805105;background:#fff1d6;padding:6px 12px;border-radius:20px;font-size:13px}
+.layout {border:0;padding:0;margin:18px 0 0;display:grid;grid-template-columns:clamp(206px,20vw,255px) minmax(0,1fr);min-width:0;gap:16px;align-items:start}
+.palette,.grid {border-radius:14px;background:white;border:1px solid #d4e0ea;min-width:0;overflow:hidden}
+.palette {padding:16px;display:grid;gap:10px}
+.palette h2 {margin:0;font-size:17px}
+.palette input {font-size:14px}
+.palette a {font-size:13px;font-weight:600}
+.options {max-height:36vh;overflow:auto;padding:3px}
+.options h3 {color:#65778c;font-size:12px;margin:9px 0}
+.options button,.grid button {display:block;width:100%;padding:9px;white-space:normal;overflow-wrap:anywhere;text-align:left;background:white;color:#183951;font-size:14px;line-height:1.45}
+.options button {border:1px solid var(--line);margin-bottom:6px}
+.options button[aria-pressed=true] {background:#096b79;color:white;border-color:#096b79}
+.options small,.grid small,.info small {display:block;font-size:12px;font-weight:400;margin-top:3px}
+.info {padding:11px;background:#ecf5f7;border-radius:9px;font-size:14px}
+.legend {padding:16px 16px 4px;font-size:13px;color:#52677b}
+.legend b {font-size:19px;color:#142d45}
+.legend span {background:#e0f5ef;color:#0b675d;padding:3px 8px;border-radius:6px}
+.hint {padding:5px 16px 13px;font-size:13px}
+.scroll {overflow:auto;max-height:clamp(420px,65vh,860px)}
+.scroll table {table-layout:fixed;border-collapse:separate;border-spacing:0}
+.grid td,.grid th {text-align:center;padding:4px;border-right:1px solid #e1e9ee}
+.grid th {padding:9px 2px;color:#31475c}
+.grid thead th {position:sticky;top:0;background:#eaf0f6;z-index:2;font-size:14px}
+.grid th:first-child {width:78px;position:sticky;left:0;z-index:1}
+.grid thead th:first-child {z-index:3}
+.weekend td,.weekend th {background:#eef2f6}
+.grid .add,.grid .extra {text-align:center;color:#637e92;background:transparent;padding:0;min-height:40px;font-size:18px}
+.grid .extra {min-height:23px;font-size:14px}
+.grid .add:hover,.grid .extra:hover {background:#deeff3;color:#075767}
+.grid .draft,.grid .live {padding:7px 8px;margin:2px 0;font-size:13px;background:#ddf5ed;color:#095a52;border-left:3px solid #148674}
+.grid .live {background:#edf2f8;color:#304960;border-color:#90a7bd}
+.grid details {padding:12px}
+@media(max-width:960px){
+  .layout {grid-template-columns:minmax(0,1fr)}
+  .options {display:flex;gap:7px;max-height:160px}
+  .options button {min-width:150px;max-width:210px}
+  .options h3 {display:none}
+  .palette {padding:12px;gap:6px;grid-template-columns:1fr 1fr}
+  .palette h2,.palette input,.options,.info {grid-column:1/-1}
+  .info small {display:inline-block;margin-right:8px}
+  .info b {display:block}
+  .heading h1 {width:100%}
+  .heading select {max-width:100%}
+  .scroll {max-height:58vh}
+  .tools button {padding:9px}
+}

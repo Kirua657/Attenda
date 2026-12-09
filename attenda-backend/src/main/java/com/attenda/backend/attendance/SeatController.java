@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.*;
 public class SeatController {
     private final AuthService auth;private final SeatService seats;
     public SeatController(AuthService auth,SeatService seats){this.auth=auth;this.seats=seats;}
+    @GetMapping("/api/admin/seat-options")
+    Object options(Authentication a,@RequestParam java.time.LocalDate date){return seats.options(auth.current(a),date);}
     @GetMapping("/api/teacher/lessons/{id}/seats") Object view(Authentication a,@PathVariable long id){return seats.view(auth.current(a),id);}
     @GetMapping("/api/admin/lessons/{id}/seats") Object adminView(Authentication a,@PathVariable long id){return seats.view(auth.current(a),id);}
     @PutMapping("/api/admin/lessons/{id}/seat-assignments") Object assign(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> body){return seats.assign(auth.current(a),id,body);}

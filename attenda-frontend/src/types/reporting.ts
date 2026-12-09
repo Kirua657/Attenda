@@ -20,7 +20,7 @@ export interface HistoryItem extends RosterStudent {
   requestResponse?: string | null; requestReason?: string | null; lessonId: string; courseId: string; subjectName: string; lessonDate: string; periodNo: number | null; attendanceState: string; executionStatus: string }
 export interface PageResult<T> { items: T[]; total: number; page: number; pageSize: number }
 export interface AuditEntry { historyId: string; reason: string; changedAt: string; changedByName: string; beforeValues: Record<string, string | number | boolean | null>; afterValues: Record<string, string | number | boolean | null> }
-export interface Seat { seatId: string; seatCode: string; rowPosition: number; columnPosition: number; isActive: boolean; studentId: string | null; student?: RosterStudent }
+export interface Seat { excluded?: boolean; seatId: string; seatCode: string; rowPosition: number; columnPosition: number; isActive: boolean; studentId: string | null; student?: RosterStudent }
 export interface SeatView { revision: string; lesson: Lesson; classroomName: string | null; seats: Seat[]; unassigned: RosterStudent[] }
 export type Value = string | number | boolean | null;
 export interface AdminRow { id: string; label: string; etag: string; [key: string]: Value }

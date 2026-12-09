@@ -1,0 +1,61 @@
+.picker,.current,.assign,.room {background:white;border:1px solid #d7e2ec;border-radius:14px;padding:18px;min-width:0}
+.picker {max-width:980px}
+.row,.current,.feedback,.save {display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.current {justify-content:space-between;padding:12px 16px}
+.room {padding:11px 16px}
+.room summary {font-weight:650;color:#155d70;cursor:pointer}
+.room[open] summary {margin-bottom:18px}
+.row + .row {margin-top:12px}
+.row input,.row select {width:auto;max-width:100%;font-size:14px;min-height:40px;padding:8px}
+.row input[type=search] {flex:1 1 210px}
+.row button,.save button,.current button {min-height:40px;font-size:14px;padding:8px 13px}
+.check {display:flex;align-items:center;gap:7px;margin:0;font-weight:500;font-size:14px}
+.check input {width:17px;min-height:17px;height:17px;margin:0;accent-color:#106c7d}
+.picker .lesson {background:white;color:#142f49;display:grid;grid-template-columns:70px minmax(0,1fr) auto;border:1px solid #d9e3eb;width:100%;margin:9px 0;text-align:left;gap:15px;padding:15px}
+.picker .lesson:hover {border-color:#147486;filter:none;background:#f2fbfb}
+.lesson b {color:#12697c;border-right:1px solid #dae2ec}
+.lesson small {display:block;font-weight:400;color:#506980;margin-top:4px;overflow-wrap:anywhere}
+.lesson em {color:#076478;font-style:normal;font-size:14px}
+.assign,.editor,.split,.board {min-width:0}
+.controls {padding:0;margin:0;border:0;min-width:0;font-size:14px}
+.modes {display:flex;flex-wrap:wrap;background:#eff3f7;border-radius:10px;padding:4px;gap:2px}
+.modes button {background:transparent;color:#435c72;border-radius:7px;min-height:35px}
+.modes button[aria-pressed=true] {background:white;color:#076478;box-shadow:0 1px 4px #12263d24}
+.feedback {color:#365b70;font-size:14px;margin:14px 0;min-height:26px}
+.split {display:grid;grid-template-columns:220px minmax(0,1fr);gap:16px}
+.roster {border:1px solid #dae4ed;padding:12px;border-radius:12px;min-width:0}
+.roster h3 {font-size:17px;margin:0 0 10px}
+.roster input[type=search] {min-height:38px;font-size:14px;padding:6px 9px}
+.roster .check {margin:10px 0}
+.names {overflow:auto;max-height:clamp(285px,39vh,520px);padding:2px}
+.names button {width:100%;display:grid;grid-template-columns:21px minmax(0,1fr) auto;gap:5px;text-align:left;font-size:13px;min-height:40px;margin-bottom:4px;color:#19364e;background:#f6f9fc;padding:6px}
+.names b {overflow-wrap:anywhere}
+.names span,.names small {font-size:11px;color:#49667e}
+.names button[aria-pressed=true] {background:#dbf3ed;border-color:#1c887c}
+.names button[draggable=true],.grid button[draggable=true] {cursor:grab}
+.summary {color:#1b4259;font-weight:650;font-size:14px;margin:2px 0 12px}
+.scroller {overflow:auto;max-height:68vh;padding:4px}
+.front {width:65%;margin:0 auto 16px;border-radius:5px 5px 14px 14px;padding:6px 0;background:#213f59;color:white;text-align:center;font-size:13px;letter-spacing:.08em}
+.grid {display:grid;gap:8px}
+.grid button {background:#f8fafc;border:1px dashed #b4c6d3;color:#506880;min-height:66px;display:flex;flex-direction:column;gap:4px;padding:6px 3px;overflow-wrap:anywhere;font-size:13px}
+.grid small {font-weight:500;font-size:11px}
+.grid button[data-tone=taken] {background:#e3f4f4;color:#154957;border:1px solid #b4dedf}
+.grid button[data-tone=off] {background:repeating-linear-gradient(135deg,#f5f6f7,#f5f6f7 6px,#e8edf1 6px,#e8edf1 8px);border:1px solid #d5dbe1;color:#586b7b}
+.grid button:disabled,.names button:disabled {opacity:1}
+.grid button[data-highlight=yes] {outline:3px solid #0d8174;background:#caf2e9}
+.grid button>* {pointer-events:none}
+.save {background:white;padding:14px 0 2px;border-top:1px solid #d9e3ee;margin-top:16px}
+@media(max-width:1000px){
+ .split {grid-template-columns:178px minmax(0,1fr);gap:8px}
+ .assign,.roster {padding:10px}
+ .grid {gap:5px}
+}
+@media(max-width:720px){
+ .split {grid-template-columns:minmax(0,1fr)}
+ .names {max-height:155px}
+ .picker .lesson {grid-template-columns:52px 1fr;gap:6px}
+ .lesson em {grid-column:2}
+ .row button,.save button {padding:7px 9px;font-size:13px}
+ .scroller {max-height:55vh}
+ .front {position:sticky;left:15%}
+}

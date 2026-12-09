@@ -1,4 +1,3 @@
-import PasswordOptions from "../common/PasswordOptions";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import styles from "./StudentUi.module.css";
@@ -7,6 +6,7 @@ const links = [
   ["/student", "ホーム"],
   ["/student/scan", "QR読取"],
   ["/student/courses", "対象科目"],
+  ["/settings", "設定"],
 ];
 
 export default function StudentShell({ path, busy, error, onLogout, children }: {
@@ -29,7 +29,6 @@ export default function StudentShell({ path, busy, error, onLogout, children }: 
     <main className={styles.main}>
       {error && <p className="error" role="alert">{error}</p>}
       {children}
-      {path === "/student" && <div className={styles.account}><PasswordOptions /></div>}
     </main>
     <nav className={styles.nav} aria-label="学生メニュー">
       {links.map(([href, label]) => {

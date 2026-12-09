@@ -1,0 +1,28 @@
+.card {
+  max-width: 640px;
+  padding: clamp(18px, 3vw, 26px);
+  border: 1px solid var(--line, #d6e1ee);
+  border-radius: 14px;
+  background: white;
+}
+.identity, .action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.identity { padding: 6px 0 20px; overflow-wrap: anywhere; }
+.identity span {
+  color: #15566b;
+  background: #e1f1f4;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 20px;
+}
+.action { border-top: 1px solid var(--line, #d6e1ee); padding-top: 20px; }
+.action p { flex: 1 1 260px; color: #50647a; font-size: 14px; line-height: 1.7; margin: 0; }
+.action > button { min-height: 44px; }
+@media (max-width: 540px) {
+  .action > button { width: 100%; }
+}
