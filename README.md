@@ -48,7 +48,7 @@
 
 ## VS Codeでの起動手順（Windows）
 
-Git、Java 21、Node.js 24、PostgreSQL 17を使用します。VS CodeのターミナルはPowerShellを使います。
+Git、Java 25、Node.js 24、PostgreSQL 17を使用します。VS CodeのターミナルはPowerShellを使います。
 
 ### 1. 初回はリポジトリを取得する
 
