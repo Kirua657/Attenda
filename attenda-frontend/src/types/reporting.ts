@@ -21,7 +21,7 @@ export interface HistoryItem extends RosterStudent {
 export interface PageResult<T> { items: T[]; total: number; page: number; pageSize: number }
 export interface AuditEntry { historyId: string; reason: string; changedAt: string; changedByName: string; beforeValues: Record<string, string | number | boolean | null>; afterValues: Record<string, string | number | boolean | null> }
 export interface Seat { excluded?: boolean; seatId: string; seatCode: string; rowPosition: number; columnPosition: number; isActive: boolean; studentId: string | null; student?: RosterStudent }
-export interface SeatView { revision: string; lesson: Lesson; classroomName: string | null; seats: Seat[]; unassigned: RosterStudent[] }
+export interface SeatView { revision: string; lesson: Lesson; classroomName: string | null; usesSeats?: boolean; seats: Seat[]; unassigned: RosterStudent[] }
 export type Value = string | number | boolean | null;
 export interface AdminRow { id: string; label: string; etag: string; [key: string]: Value }
 export interface AdminField { name: string; label: string; type: string; required: boolean; maxLength: number; min: number | null; max: number | null; reference: string | null; choices: string[]; defaultValue: Value; createOnly: boolean }

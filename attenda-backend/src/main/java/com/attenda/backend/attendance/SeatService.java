@@ -39,7 +39,8 @@ public class SeatService {
     }
     @Transactional(readOnly=true)
     public Map<String,Object> view(CurrentUser u,long id){Map<String,Object> l=lesson(u,id,false);List<Map<String,Object>> seats=List.of();Set<String> assigned=new HashSet<>();
-        if(l.get("classroomId")!=null){seats=Rows.query(jdbc,"""
+        boolean usesSeats=l.get("classroomId")==null||Boolean.TRUE.equals(jdbc.queryForObject("SELECT uses_seats FROM classrooms WHERE classroom_id=?",Boolean.class,Long.parseLong(l.get("classroomId").toString())));
+        if(l.get("classroomId")!=null&&usesSeats){seats=Rows.query(jdbc,"""
             SELECT s.seat_id,s.seat_code,s.row_position,s.column_position,s.is_active AND x.seat_id IS NULL AS is_active,
                    x.seat_id IS NOT NULL AS excluded,sa.student_id
             FROM seats s LEFT JOIN seat_assignments sa ON sa.seat_id=s.seat_id AND sa.lesson_id=?
@@ -50,31 +51,45 @@ public class SeatService {
         for(Map<String,Object> s:seats){String student=(String)s.get("studentId");if(student!=null){assigned.add(student);roster.stream().filter(r->r.studentId().equals(student)).findFirst().ifPresent(r->s.put("student",r));}}
         Map<String,Object> out=new LinkedHashMap<>();
         out.put("revision", AttendanceService.hash(id+":"+l.get("classroomId")+":"+l.get("seatLayoutVersion")+":"+seats+":"+roster));
-        out.put("lesson",repo.detail(id));out.put("classroomName",l.get("classroomId")==null?null:jdbc.queryForObject("SELECT classroom_name FROM classrooms WHERE classroom_id=?",String.class,Long.parseLong(l.get("classroomId").toString())));out.put("seats",seats);out.put("unassigned",roster.stream().filter(r->!assigned.contains(r.studentId())).toList());return out;
+        out.put("lesson",repo.detail(id));out.put("classroomName",l.get("classroomId")==null?null:jdbc.queryForObject("SELECT classroom_name FROM classrooms WHERE classroom_id=?",String.class,Long.parseLong(l.get("classroomId").toString())));out.put("usesSeats",usesSeats);out.put("seats",seats);out.put("unassigned",roster.stream().filter(r->!assigned.contains(r.studentId())).toList());return out;
     }
     @Transactional(readOnly = true)
     public Object layouts(CurrentUser user, long classroomId) {
         if (!user.admin()) throw ApiException.forbidden();
         return Map.of("items", Rows.query(jdbc, """
-            SELECT layout_version, max(row_position) row_count,
-                   max(column_position) column_count, count(*) seat_count
-            FROM seats
-            WHERE classroom_id = ?
-            GROUP BY layout_version
-            ORDER BY layout_version DESC
+            SELECT s.layout_version, max(s.row_position) row_count,
+                   max(s.column_position) column_count, count(*) seat_count,
+                   s.layout_version = c.current_layout_version AS is_current
+            FROM seats s JOIN classrooms c ON c.classroom_id = s.classroom_id
+            WHERE s.classroom_id = ?
+            GROUP BY s.layout_version, c.current_layout_version
+            ORDER BY s.layout_version DESC
             """, classroomId));
+    }
+    /** 授業で教室を選んだときに最初に使う配置版（標準）を切り替える。過去の授業の配置版は変わらない。 */
+    public Object setCurrentLayout(CurrentUser u,long classroom,Map<String,Object> body){
+        if(!u.admin())throw ApiException.forbidden();Input.fields(body,"layoutVersion");int version=Input.integer(body,"layoutVersion",true);
+        Rows.one(jdbc,"SELECT classroom_id FROM classrooms WHERE classroom_id=? FOR UPDATE",classroom);
+        if(!Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM seats WHERE classroom_id=? AND layout_version=?)",Boolean.class,classroom,version)))throw ApiException.bad("この教室の配置版がありません。");
+        jdbc.update("UPDATE classrooms SET current_layout_version=? WHERE classroom_id=?",version,classroom);
+        return layouts(u,classroom);
     }
     public Object createLayout(CurrentUser u,long classroom,Map<String,Object> body){
         if(!u.admin())throw ApiException.forbidden();Input.fields(body,"rows","columns");int rows=Input.integer(body,"rows",true),columns=Input.integer(body,"columns",true);
         if(rows<1||rows>30||columns<1||columns>30||rows*columns>500)throw ApiException.bad("行・列は1〜30、座席数は500以内です。");
-        Rows.one(jdbc,"SELECT classroom_id FROM classrooms WHERE classroom_id=? FOR UPDATE",classroom);int version=jdbc.queryForObject("SELECT COALESCE(max(layout_version),0)+1 FROM seats WHERE classroom_id=?",Integer.class,classroom);
+        Map<String,Object> room=Rows.one(jdbc,"SELECT classroom_id,uses_seats FROM classrooms WHERE classroom_id=? FOR UPDATE",classroom);
+        if(!Boolean.TRUE.equals(room.get("usesSeats")))throw ApiException.bad("座席を使わない教室です。教室管理で「座席を使う」にしてから作成してください。");int version=jdbc.queryForObject("SELECT COALESCE(max(layout_version),0)+1 FROM seats WHERE classroom_id=?",Integer.class,classroom);
+        // 例外用の配置を追加しても標準の配置は変えない。標準の配置がまだない教室だけ、新しい配置を標準にする。
+        boolean hasCurrent=Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM seats s JOIN classrooms c ON c.classroom_id=s.classroom_id AND s.layout_version=c.current_layout_version WHERE c.classroom_id=?)",Boolean.class,classroom));
         for(int r=1;r<=rows;r++)for(int c=1;c<=columns;c++)jdbc.update("INSERT INTO seats(classroom_id,layout_version,seat_code,row_position,column_position,is_active) VALUES (?,?,?,?,?,true)",classroom,version,"R"+r+"-C"+c,r,c);
-        jdbc.update("UPDATE classrooms SET current_layout_version=? WHERE classroom_id=?",version,classroom);return Map.of("classroomId",Long.toString(classroom),"layoutVersion",version,"seatCount",rows*columns);
+        if(!hasCurrent)jdbc.update("UPDATE classrooms SET current_layout_version=? WHERE classroom_id=?",version,classroom);
+        return Map.of("classroomId",Long.toString(classroom),"layoutVersion",version,"rowCount",rows,"columnCount",columns,"seatCount",rows*columns,"isCurrent",!hasCurrent);
     }
     public Object assign(CurrentUser u,long id,Map<String,Object> body){
         if(!u.admin())throw ApiException.forbidden();Map<String,Object> l=lesson(u,id,true);if(!"NOT_STARTED".equals(l.get("attendanceState")))throw ApiException.conflict("SEATS_LOCKED","座席割当は授業の開始前に行ってください。");
         Input.fields(body,"items","revision","excludedSeatIds");
         if ("CANCELLED".equals(l.get("executionStatus"))) throw ApiException.bad("休講の座席は変更できません。");
+        if (!Boolean.TRUE.equals(view(u,id).get("usesSeats"))) throw ApiException.bad("この授業の教室は座席を使いません。");
         if (!view(u,id).get("revision").equals(body.get("revision")))
             throw ApiException.conflict("STALE_SEATS","座席または名簿が更新されました。再読み込みしてから割り当ててください。");
         if(!(body.get("items") instanceof List<?> items)||items.size()>500)throw ApiException.bad("座席割当の件数を確認してください。");

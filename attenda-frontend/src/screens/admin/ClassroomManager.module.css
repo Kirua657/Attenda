@@ -1,0 +1,22 @@
+.panel,.detail {background:white;border:1px solid #d7e2ec;border-radius:14px;padding:18px;margin:16px 0;min-width:0}
+.panel h2,.detail h2 {font-size:19px;margin:0 0 10px}
+.detail h3 {font-size:16px;margin:20px 0 6px}
+.detailHead {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.detailHead h2 {margin:0}
+.badge {font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:#dbf3ed;color:#14645a}
+.badge[data-off=yes] {background:#eceff2;color:#5b6c7c}
+.badge[data-kind=irregular] {background:#fff1d6;color:#8a5a00}
+.actions,.row {display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.row {margin:12px 0}
+.row label {display:flex;align-items:center;gap:6px;margin:0;font-size:14px}
+.row input[type=number] {width:5.5em}
+.grow {flex:1 1 260px}
+.grow input {flex:1}
+.check input {width:17px;min-height:17px;height:17px;margin:0;accent-color:#106c7d}
+.danger {background:#b3261e;border-color:#b3261e;color:white}
+.danger:hover:not(:disabled) {background:#8f1d17}
+.table {width:100%;border-collapse:collapse;font-size:14px}
+.table th,.table td {text-align:left;padding:8px 10px;border-bottom:1px solid #e1e8ef}
+.table tr[data-selected=yes] td {background:#eaf7f7}
+.newRoom {border-top:1px solid #d9e3ee;margin-top:18px;padding-top:16px}
+.newRoom h2 {font-size:17px}

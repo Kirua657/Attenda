@@ -17,6 +17,8 @@ import static com.attenda.backend.admin.AdminCatalog.*;
 @Transactional
 public class ManagementService {
     private final JdbcTemplate jdbc;private final PasswordEncoder encoder;
+    /** V9で用意した本館・別館の教室（例：本館702、別館101、本館702・703大広間）。 */
+    private static final java.util.regex.Pattern FIXED_ROOM=java.util.regex.Pattern.compile("(本館|別館)\\d{3}|本館702・703大広間");
     public ManagementService(JdbcTemplate jdbc,PasswordEncoder encoder){this.jdbc=jdbc;this.encoder=encoder;}
     public void admin(CurrentUser u){if(!u.admin())throw ApiException.forbidden();}
     private Resource resource(String name){Resource r=ALL.get(name);if(r==null)throw ApiException.missing();return r;}
@@ -136,7 +138,8 @@ public class ManagementService {
         Map<String,Object> course=Rows.one(jdbc,"SELECT c.*,t.starts_on,t.ends_on FROM courses c JOIN academic_terms t ON t.term_id=c.term_id WHERE course_id=?",number(v,"courseId"));
         if(date.isBefore(day(course,"startsOn"))||date.isAfter(day(course,"endsOn")))throw ApiException.bad("実施日は学期の範囲内にしてください。");
         if(v.get("timetableId")!=null&&!Objects.equals(jdbc.queryForObject("SELECT course_id FROM timetables WHERE timetable_id=?",Long.class,number(v,"timetableId")),number(v,"courseId")))throw ApiException.bad("時間割と開講授業が一致しません。");
-        if(v.get("classroomId")==null){v.put("seatLayoutVersion",null);}else{
+        if(v.get("classroomId")!=null&&!Boolean.TRUE.equals(jdbc.queryForObject("SELECT uses_seats FROM classrooms WHERE classroom_id=?",Boolean.class,number(v,"classroomId"))))v.put("seatLayoutVersion",null);
+        else if(v.get("classroomId")==null){v.put("seatLayoutVersion",null);}else{
             if(v.get("seatLayoutVersion")==null)throw ApiException.bad("教室の配置版を指定してください。");
             if(!Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM seats WHERE classroom_id=? AND layout_version=?)",Boolean.class,number(v,"classroomId"),number(v,"seatLayoutVersion"))))throw ApiException.bad("この教室の配置版がありません。座席管理で先に作成してください。");
         }
@@ -155,6 +158,8 @@ public class ManagementService {
         admin(u);Resource r=resource(name);Map<String,Object> old=null;
         if(id!=null){jdbc.queryForList("SELECT "+r.id()+" FROM "+r.table()+" WHERE "+r.id()+"=? FOR UPDATE",id).stream().findFirst().orElseThrow(ApiException::missing);old=get(u,name,id);if(!Objects.equals(body.get("etag"),old.get("etag")))throw ApiException.conflict("STALE_VERSION","他の操作で更新されています。再取得してください。");}
         Map<String,Object> changed=parse(r,body,id==null);if(changed.isEmpty())throw ApiException.bad("変更項目がありません。");
+        // 校舎の教室名は座席管理の建物図と対応しているため、名前を変えると図から選べなくなる。
+        if(name.equals("classrooms"))checkClassroom(old,changed);
         Map<String,Object> v=new LinkedHashMap<>();if(old!=null)v.putAll(old);v.putAll(changed);validate(r,v,id==null?0:id,old);
         if(name.equals("students")||name.equals("teachers")){
             boolean teacher=name.equals("teachers");long user;
@@ -170,6 +175,24 @@ public class ManagementService {
             if(id==null){String columns=String.join(",",db.keySet());String marks=String.join(",",Collections.nCopies(db.size(),"?"));id=jdbc.queryForObject("INSERT INTO "+r.table()+"("+columns+") VALUES ("+marks+") RETURNING "+r.id(),Long.class,db.values().toArray());}
             else {if(name.equals("periods"))db.remove("period_no");List<Object> args=new ArrayList<>(db.values());args.add(id);jdbc.update("UPDATE "+r.table()+" SET "+db.keySet().stream().map(k->k+"=?").collect(Collectors.joining(","))+" WHERE "+r.id()+"=?",args.toArray());}
         }return get(u,name,id);
+    }
+    /** 本館・別館の教室は固定。名前の変更・同じ形式の名前での新規登録・座席なしへの変更はできない。 */
+    private void checkClassroom(Map<String,Object> old,Map<String,Object> changed){
+        boolean fixed=old!=null&&FIXED_ROOM.matcher(String.valueOf(old.get("classroomName"))).matches();
+        Object newName=changed.get("classroomName");
+        if(fixed&&newName!=null&&!newName.equals(old.get("classroomName")))throw ApiException.bad("本館・別館の教室名は変更できません。");
+        if(!fixed&&newName!=null&&FIXED_ROOM.matcher(newName.toString()).matches())throw ApiException.bad("本館・別館の教室は登録済みです。建物図から選んでください。");
+        if(fixed&&Boolean.FALSE.equals(changed.get("usesSeats")))throw ApiException.bad("本館・別館の教室は座席を使います。");
+    }
+    /** イレギュラーな教室だけ削除できる。授業や時間割で使った教室は記録を残すため削除せず、無効にする。 */
+    public void deleteClassroom(CurrentUser u,long id){
+        admin(u);
+        String roomName=jdbc.queryForList("SELECT classroom_name FROM classrooms WHERE classroom_id=? FOR UPDATE",String.class,id).stream().findFirst().orElseThrow(ApiException::missing);
+        if(FIXED_ROOM.matcher(roomName).matches())throw ApiException.bad("本館・別館の教室は削除できません。使わない場合は無効にしてください。");
+        if(Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM lessons WHERE classroom_id=?) OR EXISTS(SELECT 1 FROM timetables WHERE classroom_id=?)",Boolean.class,id,id)))
+            throw ApiException.conflict("CLASSROOM_IN_USE","この教室を使う授業または時間割があるため削除できません。使わなくなった場合は無効にしてください。");
+        jdbc.update("DELETE FROM seats WHERE classroom_id=?",id);
+        jdbc.update("DELETE FROM classrooms WHERE classroom_id=?",id);
     }
     public Map<String,Object> fromClass(CurrentUser u,Map<String,Object> body){
         admin(u);Input.fields(body,"courseId","classId","validFrom","validUntil","reason");
