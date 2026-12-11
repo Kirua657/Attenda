@@ -36,6 +36,7 @@ function RoomDetail({ room, busy, run }: {
   const [layouts, setLayouts] = useState<{ id: string; key: number; items: Layout[]; error?: string } | null>(null);
   const [key, setKey] = useState(0);
   const [size, setSize] = useState(DEFAULT_SIZE);
+  const [aisles,setAisles]=useState<string[]>([]);
   const fixed = isMapped(room);
   const usesSeats = room.usesSeats !== false;
 
@@ -99,9 +100,19 @@ function RoomDetail({ room, busy, run }: {
           </tr>)}</tbody>
         </table></div>}
       <div className={css.row}>
-        <SizeInputs size={size} setSize={setSize} disabled={busy} />
-        <button className="secondary" disabled={busy || !validSize(size)} onClick={() => void run(async () => {
-          const layout = await api<Layout>(`/api/admin/classrooms/${room.id}/layouts`, { method: "POST", body: { rows: size.rows, columns: size.columns } });
+        <SizeInputs size={size} setSize={value=>{setSize(value);setAisles([])}} disabled={busy} />
+        {validSize(size)&&<details><summary>通路・机のない場所を指定（{size.rows*size.columns-aisles.length}席）</summary>
+          <div className={css.aisles} style={{gridTemplateColumns:"repeat("+size.columns+", 44px)"}}>
+            {Array.from({length:size.rows*size.columns},(_,index)=>{
+              const cell=(Math.floor(index/size.columns)+1)+"-"+(index%size.columns+1);
+              const gap=aisles.includes(cell);
+              return <button key={cell} type="button" disabled={busy} aria-label={cell+"を通路にする"} aria-pressed={gap}
+                onClick={()=>setAisles(gap?aisles.filter(item=>item!==cell):[...aisles,cell])}>{gap?"通路":cell}</button>;
+            })}
+          </div>
+        </details>}
+        <button className="secondary" disabled={busy || !validSize(size)||aisles.length===size.rows*size.columns} onClick={() => void run(async () => {
+          const layout = await api<Layout>(`/api/admin/classrooms/${room.id}/layouts`, { method: "POST", body: { rows: size.rows, columns: size.columns,aisles } });
           setKey(value => value + 1);
           return `配置${layout.layoutVersion}（${size.rows}行×${size.columns}列）を作成しました。${layout.isCurrent ? "標準の配置にしました。" : "標準にする場合は「標準にする」を押してください。"}`;
         })}>別の座席配置を作成</button>

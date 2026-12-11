@@ -7,7 +7,7 @@ import java.util.List;
 public final class AttendanceDtos {
     private AttendanceDtos() {}
     public record Items<T>(List<T> items) {}
-    public record Lesson(String lessonId, String courseId, String subjectName, String className, LocalDate lessonDate,
+    public record Lesson(String lessonId, String courseId, String subjectName, String className, String classroomName, LocalDate lessonDate,
         Integer periodNo, OffsetDateTime startsAt, OffsetDateTime endsAt, String attendanceState, String executionStatus,
         String statusCode, boolean isLate, boolean isEarlyLeave,
         OffsetDateTime attendanceBaseAt, OffsetDateTime lateAfterAt, OffsetDateTime absentAfterAt, OffsetDateTime earlyLeaveBeforeAt,

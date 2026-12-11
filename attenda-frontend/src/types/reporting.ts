@@ -9,7 +9,10 @@ export interface Summary {
   remainingTargetPeriods: number | null; remainingFullAbsences: number | null; requiredAttendancePeriods: number | null;
   forecastState: string; calculationState: string; eligibility: string; belowRequiredRate: boolean; forecastAssumptions: string[];
 }
+export type RequestKind = "CORRECTION" | "APPROVED_ABSENCE" | "SPECIAL_ABSENCE";
+export const requestLabels = { CORRECTION: "出席記録の訂正", APPROVED_ABSENCE: "公認欠席", SPECIAL_ABSENCE: "特別欠席" };
 export interface ReviewRequest {
+  requestKind: RequestKind;
   requestId: string; attendanceId: string; submittedAt: string; reason: string; originalVersion: number;
   lessonId: string; lessonDate: string; periodNo: number | null; subjectName: string;
   studentNo: string; displayName: string; version: number;
@@ -17,6 +20,7 @@ export interface ReviewRequest {
 export interface HistoryItem extends RosterStudent {
   startsAt: string;
   requestState?: "PENDING" | "APPROVED" | "RETURNED" | null;
+  requestKind?: RequestKind;
   requestResponse?: string | null; requestReason?: string | null; lessonId: string; courseId: string; subjectName: string; lessonDate: string; periodNo: number | null; attendanceState: string; executionStatus: string }
 export interface PageResult<T> { items: T[]; total: number; page: number; pageSize: number }
 export interface AuditEntry { historyId: string; reason: string; changedAt: string; changedByName: string; beforeValues: Record<string, string | number | boolean | null>; afterValues: Record<string, string | number | boolean | null> }

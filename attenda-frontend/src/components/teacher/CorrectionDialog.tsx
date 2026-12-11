@@ -2,14 +2,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { Roster, RosterStudent, StatusCode } from "@/types/attendance";
 import { teacherApi } from "@/lib/teacher-api";
-import type { ReviewRequest } from "@/types/reporting";
+import { requestLabels, type ReviewRequest } from "@/types/reporting";
 import { api, errorMessage } from "@/lib/api";
 import { fromLocal, localInput } from "@/lib/date";
 export default function CorrectionDialog({ student, onClose, onSaved, finalized, request }: { request?: ReviewRequest; finalized: boolean; student: RosterStudent; onClose: () => void; onSaved: (data: Roster) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const earlyAbsence = student.statusCode === "ABSENT" && student.isEarlyLeave;
   const [status, setStatus] = useState<StatusCode>(
-    student.statusCode === "PENDING" || !student.statusCode || earlyAbsence ? "PRESENT" : student.statusCode,
+    request?.requestKind && request.requestKind !== "CORRECTION" ? request.requestKind :
+      student.statusCode === "PENDING" || !student.statusCode || earlyAbsence ? "PRESENT" : student.statusCode,
   );
   const [returning, setReturning] = useState(false);
   const [early, setEarly] = useState(student.isEarlyLeave);
@@ -36,7 +37,7 @@ export default function CorrectionDialog({ student, onClose, onSaved, finalized,
       ? "初回登録時刻 " + localInput(new Date(student.registeredAt), true).replace("T", " ") + " は変更しません。"
       : "初めて出席として保存すると、操作した時刻を初回登録時刻として記録します。"}</p>
     {earlyAbsence && <p className="notice">現在は早退による欠課です。退出時刻に基づいて判定します。</p>}
-    {request && <div className="notice"><strong>学生の申請内容</strong><p>{request.reason}</p>
+    {request && <div className="notice"><strong>{requestLabels[request.requestKind]}の申請</strong><p>{request.reason}</p>
       <label>対応<select value={returning ? "return" : "approve"} onChange={e => setReturning(e.target.value === "return")}>
         <option value="approve">記録を訂正して承認</option><option value="return">記録を変えずに差し戻す</option>
       </select></label></div>}

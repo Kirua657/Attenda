@@ -161,6 +161,7 @@ export default function SeatEditor({seats,students,value,change,editable,busy}:P
           <div className={css.grid} style={{gridTemplateColumns:"repeat("+columns+",minmax(86px,1fr))"}}>
             {seats.map(s=>{
               const id=s.seatId,person=roster.get(bySeat.get(id)??""),off=excluded.includes(id),fixed=!s.isActive&&!s.excluded;
+              if(fixed)return <span key={id} aria-label="通路" style={{gridRow:s.rowPosition,gridColumn:s.columnPosition,minHeight:40}}/>;
               const chosen=person&&selected===person.studentId;
               return <button key={id} style={{gridRow:s.rowPosition,gridColumn:s.columnPosition}}
                 data-seat={s.seatCode} data-tone={off||fixed?"off":person?"taken":"free"}

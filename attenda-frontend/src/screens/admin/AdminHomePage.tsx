@@ -1,6 +1,7 @@
 import Link from "next/link";
 import styles from "./AdminManager.module.css";
 import board from "./Monthly.module.css";
+import AdminOperations from "./AdminOperations";
 
 const groups = [
   { title: "授業と履修者", links: [
@@ -17,7 +18,8 @@ export default function AdminHomePage() {
       <div><h2>月間時間割</h2><p>クラスごとに授業を配置し、教員と履修者に公開します。</p></div>
       <Link href="/admin/monthly" className="button">時間割を作成・編集 →</Link>
     </section>
-    <p className={board.sub}>休講・補講・公開後の変更は <Link href="/admin/lessons">日付ごとの授業</Link> から行えます。</p>
+    <p className={board.sub}><Link href="/admin/calendar-events">学校行事・休暇を設定</Link>　<Link href="/admin/lessons">日付ごとの授業を管理</Link></p>
+    <AdminOperations />
     <div className={styles.homeGroups}>
       {groups.map(group=><section key={group.title}><h2>{group.title}</h2>
         <ul className={styles.homeLinks}>{group.links.map(([path,label])=>

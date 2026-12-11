@@ -7,6 +7,7 @@ import { errorMessage } from "@/lib/api";
 import { today } from "@/lib/date";
 import { AttendanceBadge, StateBadge } from "@/components/common/StatusBadge";
 import { useAuth } from "@/components/common/AuthProvider";
+import { useLessonClock } from "../teacher/useLessonClock";
 import styles from "@/components/student/StudentUi.module.css";
 
 const dateLabel = new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Tokyo" });
@@ -52,6 +53,8 @@ export default function StudentHomePage() {
     lesson.executionStatus !== "CANCELLED" && lesson.attendanceState === "OPEN" && !lesson.awaitingTeacher &&
     (lesson.statusCode === null || lesson.statusCode === "PENDING")) : [];
   const active = receiving.length === 1 ? receiving[0] : null;
+  const now = useLessonClock();
+  const next = isToday && !loading && !error && items.find(l=>l.executionStatus!=="CANCELLED"&&Date.parse(l.startsAt)>now);
   const schedule = active ? items.filter(lesson => lesson.lessonId !== active.lessonId) : items;
   return <>
     <h1>{isToday ? "今日の授業" : "授業一覧"}</h1>
@@ -65,6 +68,7 @@ export default function StudentHomePage() {
       </p>}
       <Link className={`button ${styles.fullAction}`} href="/student/scan">QRを読み取る</Link>
     </section>}
+    {next&&next!==active&&<p className={styles.card}><b>次の授業　{next.subjectName}</b><br/>{scheduleTime(next)} ／ {next.classroomName??"教室未定"}</p>}
     <section className={styles.schedule} aria-labelledby="student-schedule">
       <div className={styles.scheduleHeader}>
         <h2 id="student-schedule">{active ? "ほかの授業" : isToday ? "本日の予定" : "この日の予定"}</h2>
@@ -84,7 +88,7 @@ export default function StudentHomePage() {
         schedule.length === 0 ? <p className={styles.card}>{active ? "ほかの授業はありません。" : "この日に対象の授業はありません。"}</p> :
           <div className={styles.stack}>{schedule.map(lesson => (
             <article className={styles.card} key={lesson.lessonId}>
-              <p className={styles.meta}>{scheduleTime(lesson)} ／ {lesson.className}</p>
+              <p className={styles.meta}>{scheduleTime(lesson)} ／ {lesson.classroomName??"教室未定"}</p>
               <div className={styles.cardRow}>
                 <h3>{lesson.subjectName}</h3>
                 {lesson.executionStatus === "CANCELLED" ? <span className="badge">休講</span> :

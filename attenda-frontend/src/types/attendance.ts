@@ -3,6 +3,7 @@ export type AttendanceState = "NOT_STARTED" | "OPEN" | "CLOSED" | "FINALIZED";
 export type StatusCode = "PENDING" | "PRESENT" | "ABSENT" | "APPROVED_ABSENCE" | "SPECIAL_ABSENCE";
 export interface User { passwordChangeRequired: boolean; userId: string; displayName: string; role: Role; studentId: string | null; teacherId: string | null }
 export interface Lesson {
+  classroomName: string | null;
   awaitingTeacher: boolean;
   lessonId: string; courseId: string; subjectName: string; className: string; lessonDate: string;
   periodNo: number | null; startsAt: string; endsAt: string; attendanceState: AttendanceState;

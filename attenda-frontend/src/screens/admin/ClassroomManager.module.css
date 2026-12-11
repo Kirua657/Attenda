@@ -20,3 +20,6 @@
 .table tr[data-selected=yes] td {background:#eaf7f7}
 .newRoom {border-top:1px solid #d9e3ee;margin-top:18px;padding-top:16px}
 .newRoom h2 {font-size:17px}
+.aisles { display:grid; gap:4px; margin:12px 0; max-width: min(75vw,660px); overflow:auto; }
+.aisles button { padding:0; min-height:44px; font-size:12px; }
+.aisles button[aria-pressed=true] { background:#f3f6fa; color:#50627a; border:1px dashed #92a4b9; }

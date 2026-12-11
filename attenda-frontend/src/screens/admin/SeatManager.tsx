@@ -59,6 +59,29 @@ function Assignment({ lessonId, rooms, layoutRevision, back }: {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const [sources,setSources]=useState<{lessonId:string;lessonDate:string;periodNo:number|null;subjectName:string;courseCode:string}[]>();
+  const [source,setSource]=useState("");
+
+  async function findSources(){
+    setBusy(true);setError("");
+    try{setSources(await api<NonNullable<typeof sources>>(paths.record+"/seat-sources"));setSource("")}
+    catch(e){setError(errorMessage(e))}
+    finally{setBusy(false)}
+  }
+  async function copySeats(){
+    if(!source||!data||!editable||layoutDirty)return;
+    setBusy(true);setError("");
+    try{
+      const from=await api<SeatView>("/api/admin/lessons/"+source+"/seats");
+      const eligible=new Set(students.map(student=>student.studentId));
+      const usable=new Set(seats.filter(s=>s.isActive||s.excluded).map(s=>s.seatId));
+      const assigned=Object.fromEntries(from.seats.flatMap(s=>s.studentId&&eligible.has(s.studentId)&&usable.has(s.seatId)?[[s.studentId,s.seatId]]:[]));
+      const excluded=from.seats.filter(s=>s.excluded&&usable.has(s.seatId)).map(s=>s.seatId);
+      setDraft({assigned,excluded});setReset(v=>v+1);setSources(undefined);
+      setNotice(Object.keys(assigned).length+"人の割当と不使用席"+excluded.length+"席をコピーしました。配置を確認して保存してください。");
+    }catch(e){setError(errorMessage(e))}
+    finally{setBusy(false)}
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -252,6 +275,12 @@ function Assignment({ lessonId, rooms, layoutRevision, back }: {
             <>
               <SeatEditor key={data.revision+":"+reset} value={draft} seats={seats} students={students}
                 editable={editable} busy={busy} change={next=>{setDraft(next);setNotice("")}}/>
+              {editable&&<details><summary>別の授業の配置を使う</summary>
+                <button disabled={busy||layoutDirty} className="secondary" onClick={findSources}>同じ教室・配置版から探す</button>
+                {sources&&(sources.length?<><label>コピー元の授業<select disabled={busy} value={source} onChange={e=>setSource(e.target.value)}>
+                  <option value="">授業を選択</option>{sources.map(s=><option key={s.lessonId} value={s.lessonId}>{s.lessonDate}　{s.periodNo?s.periodNo+"限":"臨時"}　{s.subjectName}（{s.courseCode}）</option>)}
+                </select></label><button disabled={!source||busy} onClick={copySeats}>編集中の配置にコピー</button></>:<p>コピーできる保存済みの配置がありません。</p>)}
+              </details>}
               {editable && <div className={css.save}>
                 <button disabled={busy || !assignmentDirty || outdated.length > 0} onClick={() => void saveAssignments()}>
                   {clearing ? "全員の割当解除を保存" : "当日の座席割当を保存"}

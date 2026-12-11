@@ -21,7 +21,8 @@ public final class AdminCatalog {
     static {
         add("students","学生","students","student_id",text("studentNo","学生番号",20),text("displayName","氏名",50),create("loginId","ログインID","text",50),create("password","初期パスワード","password",72),text("studentState","在籍状態",20),bool("isActive","有効"));
         add("teachers","教員","teachers","teacher_id",text("teacherCode","教員コード",20),text("displayName","氏名",50),create("loginId","ログインID","text",50),create("password","初期パスワード","password",72),bool("isActive","有効"));
-        add("classes","クラス","classes","class_id",num("academicYear","年度",2000,2200,2026),text("className","クラス名",20),num("grade","学年",1,10,1),bool("isActive","有効"));
+        add("classes","クラス","classes","class_id",num("academicYear","年度",2000,2200,2026),text("className","クラス名",20),num("grade","学年",1,10,1),note("departmentName","学科",80,false),note("majorName","専攻",80,false),bool("isActive","有効"));
+        add("calendar-events","行事・休暇","calendar_events","event_id",text("eventName","行事・休暇名",100),ref("classId","対象クラス（空欄は全校）","classes",false),date("startsOn","開始日",true),date("endsOn","最終日",true),bool("noClasses","休業日（一括配置から除く）"));
         add("academic-terms","学期","academic_terms","term_id",num("academicYear","年度",2000,2200,2026),text("termName","学期名",20),date("startsOn","開始日",true),date("endsOn","最終日（この日を含む）",true));
         add("subject-types","科目区分","subject_types","subject_type_id",text("typeName","区分名",20),num("requiredNumerator","必要率の分子",0,32767,2),num("requiredDenominator","必要率の分母",1,32767,3));
         add("subjects","科目","subjects","subject_id",text("subjectCode","科目コード",20),text("subjectName","科目名",100),ref("subjectTypeId","科目区分","subject-types",true),bool("isActive","有効"));

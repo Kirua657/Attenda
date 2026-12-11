@@ -1,5 +1,6 @@
 "use client";
 import { useLessonClock } from "./useLessonClock";
+import { useAuth } from "@/components/common/AuthProvider";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { OpenInput, Qr, Roster, RosterStudent } from "@/types/attendance";
@@ -33,6 +34,8 @@ function CheckCount({ label, count, action, onClick, ariaLabel }: {
 }
 
 export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
+  const { user } = useAuth();
+  const canReceive = user?.role === "TEACHER";
   const [data, setData] = useState<Roster | null>(null), [qr, setQr] = useState<Qr | null>(null);
   const now = useLessonClock();
   const [error, setError] = useState(""), [busy, setBusy] = useState(false), [retry, setRetry] = useState(0);
@@ -62,7 +65,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
     return () => { clearInterval(timer); ctrl.abort(); };
   }, [state, lessonId, busy, selected, verification]);
   useEffect(() => {
-    if (state !== "OPEN" || busy) return;
+    if (!canReceive || state !== "OPEN" || busy) return;
     const ctrl = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
@@ -89,7 +92,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
     }
     timer = setTimeout(refresh, qr ? Math.max(250, qr.refreshAfterMs) : 0);
     return () => { clearTimeout(timer); ctrl.abort(); };
-  }, [state, busy, lessonId, qr]);
+  }, [canReceive, state, busy, lessonId, qr]);
   async function open(input: OpenInput) {
     setBusy(true); setError(""); setQrError("");
     try { const q = await teacherApi.open(lessonId, input); setQr(q); setData(await teacherApi.roster(lessonId)); }
@@ -160,7 +163,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
     {error && <p role="alert" className="error">{error}</p>}
     {cancelled && <p className="notice">休講のため、出席受付は行いません。</p>}
     {!cancelled && state === "NOT_STARTED" && lesson.lessonDate > today() && <p className="notice">受付は授業当日から開始できます。</p>}
-    {!cancelled && state === "NOT_STARTED" && ended && <section className="panel">
+    {canReceive && !cancelled && state === "NOT_STARTED" && ended && <section className="panel">
       <h2>授業終了後の出席入力</h2>
       <p>QR受付は終了しています。出席簿などの記録をもとに、学生ごとに入力してから確定します。</p>
       <form onSubmit={recordPast}>
@@ -168,7 +171,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
         <button disabled={busy}>事後入力用の名簿を作成</button>
       </form>
     </section>}
-    {!cancelled && state === "NOT_STARTED" && !ended && lesson.lessonDate <= today() && <section className="panel">
+    {canReceive && !cancelled && state === "NOT_STARTED" && !ended && lesson.lessonDate <= today() && <section className="panel">
       <h2>出席受付</h2>
       <p className="muted">時刻は日本時間です。開始後は判定時刻が固定されます。</p>
       <form onSubmit={start}>
@@ -187,7 +190,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
     {state === "OPEN" && needsReview > 0 && <p className="notice" role="status">
       同じブラウザーで複数の登録がありました。<button className="secondary compact" onClick={() => showRoster("review")}>本人確認待ち {needsReview}人を見る</button>
     </p>}
-    {state === "OPEN" && <section className={`panel ${styles.phasePanel}`} aria-labelledby="reception-heading">
+    {canReceive && state === "OPEN" && <section className={`panel ${styles.phasePanel}`} aria-labelledby="reception-heading">
       <div className={styles.receptionHeader}>
         <h2 id="reception-heading">出席受付中</h2>
         <button onClick={() => closeDialog.current?.showModal()} disabled={busy}>受付を終了</button>
@@ -212,7 +215,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
           onClick={() => showRoster("pending")} ariaLabel={`未登録・未確認の${pending}人を表示`} />
       </dl>
     </section>}
-    {state === "CLOSED" && <section className={`panel ${styles.phasePanel}`} aria-labelledby="finalize-heading">
+    {canReceive && state === "CLOSED" && <section className={`panel ${styles.phasePanel}`} aria-labelledby="finalize-heading">
       <h2 id="finalize-heading">出席確定前の確認</h2>
       <dl className={styles.phaseCounts}>
         <CheckCount label="未登録・未確認" count={pending} action="未登録者を見る"
@@ -241,7 +244,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
     {state === "OPEN" && needsReview > 0 && <p className="notice" role="status">
       同じブラウザーで複数の登録がありました。<button className="secondary compact" onClick={() => showRoster("review")}>本人確認待ち {needsReview}人を見る</button>
     </p>}
-    {state === "OPEN" && <section className={`panel ${styles.qrPanel}`}>
+    {canReceive && state === "OPEN" && <section className={`panel ${styles.qrPanel}`}>
       <h2>受付用QRコード</h2>
       {qr ? <QrDisplay key={qr.qrPayload} qr={qr} /> : <p className="muted">QRを準備しています…</p>}
       {qrError && <p role="status">{qrError}</p>}

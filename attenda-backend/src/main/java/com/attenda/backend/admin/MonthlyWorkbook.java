@@ -32,6 +32,7 @@ final class MonthlyWorkbook {
         }
         var out=new ByteArrayOutputStream();
         try(var book=new Workbook(out,"Attenda","1.0")){
+            SchoolTimetable.write(book,first,data);
             var sheet=book.newWorksheet("月間時間割");
             var keys=new ArrayList<String>();
             sheet.width(0,16);

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { api, errorMessage } from "@/lib/api";
-import type { HistoryItem } from "@/types/reporting";
+import { requestLabels, type HistoryItem } from "@/types/reporting";
 
 export default function RequestCorrection({ row, refresh }: { row: HistoryItem; refresh: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -9,12 +9,13 @@ export default function RequestCorrection({ row, refresh }: { row: HistoryItem; 
   if (!row.attendanceId || row.attendanceState !== "FINALIZED") return null;
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const reason = String(new FormData(event.currentTarget).get("reason")).trim();
+    const data = new FormData(event.currentTarget);
+    const reason = String(data.get("reason")).trim();
     if (!reason) { setError("申請理由を入力してください。"); return; }
     setBusy(true); setError("");
     try {
       await api(`/api/student/attendances/${row.attendanceId}/requests`, {
-        method: "POST", body: { version: row.version, reason },
+        method: "POST", body: { version: row.version, reason, requestKind: data.get("requestKind") },
       });
       refresh();
     } catch (e) { setError(errorMessage(e)); }
@@ -22,13 +23,14 @@ export default function RequestCorrection({ row, refresh }: { row: HistoryItem; 
   }
   return <div className="request-box">
     {row.requestState && <div className="notice" role="status">
-      <strong>{row.requestState === "PENDING" ? "訂正を申請中" : row.requestState === "APPROVED" ? "訂正済み" : "差し戻し"}</strong>
+      <strong>{requestLabels[row.requestKind ?? "CORRECTION"]}　{row.requestState === "PENDING" ? "申請中" : row.requestState === "APPROVED" ? "承認済み" : "差し戻し"}</strong>
       <p>申請内容　{row.requestReason}</p>
       {row.requestResponse && <p>教員の回答　{row.requestResponse}</p>}
     </div>}
     {row.requestState !== "PENDING" && <details key={row.version}>
-      <summary>訂正を申請する</summary>
+      <summary>公認欠席・特別欠席・訂正を申請する</summary>
       <form onSubmit={submit}>
+        <label>申請の種類<select name="requestKind">{Object.entries(requestLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
         <label>申請理由<textarea name="reason" rows={3} required maxLength={1000} placeholder="例：当日は出席し、紙の出席簿に記入しました。" /></label>
         <p className="muted">担当教員の確認後に反映されます。不要な個人情報は入力しないでください。</p>
         {error && <p role="alert" className="error">{error}</p>}
