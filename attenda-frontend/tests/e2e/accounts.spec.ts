@@ -11,15 +11,20 @@ test("CSVプレビュー・一括登録・管理者再発行・スマホ幅で�
   await page.goto("/admin/students");
   await page.getByText("CSVで一括登録", { exact: true }).click();
   const file = page.getByLabel("CSVファイル");
-  const header = "\uFEFF学生番号,氏名,ログインID,初期パスワード,在籍状態\r\n";
+  const header = "\uFEFF学籍番号,氏名,ログインID,在籍状態\r\n";
   await file.setInputFiles({ name: "error.csv", mimeType: "text/csv", buffer: Buffer.from(header + "invalid,row") });
   await expect(page.locator("details p[role=alert]")).toContainText("列数");
   await file.setInputFiles({ name: "students.csv", mimeType: "text/csv",
-    buffer: Buffer.from(header + `${id},"山田,テスト",${id},${initial},ENROLLED\r\n`) });
+    buffer: Buffer.from(header + `${id},"山田,テスト",${id},ENROLLED\r\n`) });
   await expect(page.getByText("山田,テスト", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText(initial)).toHaveCount(0);
   await page.getByRole("button", { name: "1件を登録する" }).click();
   await expect(page.getByRole("status")).toContainText("一括登録しました");
+  // 自動で作った初期パスワード（英字と数字の12文字）が1回だけ表示される
+  const issued = page.getByRole("region", { name: /初期パスワードを発行しました/ });
+  await expect(issued.getByRole("row").filter({ hasText: id }).locator("output")).toHaveText(/^[A-HJ-NP-Za-km-z2-9]{12}$/);
+  page.once("dialog", d => void d.accept());
+  await issued.getByRole("button", { name: "控えたので閉じる" }).click();
+  await expect(issued).toHaveCount(0);
   await page.getByPlaceholder("コード・名称など").fill(id);
   await page.getByRole("button", { name: "検索", exact: true }).click();
   const row = page.getByRole("row").filter({ hasText: id });

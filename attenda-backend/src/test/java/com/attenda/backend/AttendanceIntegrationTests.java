@@ -178,17 +178,20 @@ class AttendanceIntegrationTests {
 
     @Test void importsAreAtomicAndResetRevokesOldSessions() throws Exception {
         Client admin = new Client().login("admin-demo");
-        String login = "csv" + lesson, initial = "CsvInitialPassword2026";
+        String login = "csv" + lesson, teacherInitial = "CsvInitialPassword2026";
         String endpoint = "/api/admin/students/import";
-        var first = java.util.List.of(login, "一括 太郎", login, initial, "ENROLLED");
-        var second = java.util.List.of(login+"b", "一括 花子", login, initial, "ENROLLED");
+        var first = java.util.List.of(login, "一括 太郎", login, "ENROLLED");
+        var second = java.util.List.of(login+"b", "一括 花子", login, "ENROLLED");
         assertEquals(403,a.call("POST",endpoint,java.util.List.of(first),true).statusCode());
         assertEquals(409,admin.call("POST",endpoint,java.util.List.of(first,second),true).statusCode());
         assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM users WHERE login_id=?",Integer.class,login));
         var imported = admin.call("POST",endpoint,java.util.List.of(first),true);
         assertEquals(200,imported.statusCode(),imported.body());
-        assertFalse(imported.body().contains(initial));
-        var teacherRow = java.util.List.of(login, "一括 教員",login+"t",initial);
+        // 学生の初期パスワードは自動生成（英字と数字の12文字）で、登録結果に1回だけ含まれる
+        String initial = node(imported).path("accounts").get(0).path("initialPassword").asText();
+        assertTrue(initial.matches("[A-HJ-NP-Za-km-z2-9]{12}"), initial);
+        assertFalse(admin.call("GET","/api/admin/students?q="+login,null,false).body().contains(initial));
+        var teacherRow = java.util.List.of(login, "一括 教員",login+"t",teacherInitial);
         assertEquals(200,admin.call("POST","/api/admin/teachers/import",java.util.List.of(teacherRow),true).statusCode());
         var lessonRow = java.util.List.of("DEV-C1",login,"2026-10-21","1","09:15","10:45","NORMAL");
         var schedule = admin.call("POST","/api/admin/lessons/import",java.util.List.of(lessonRow),true);
@@ -243,7 +246,7 @@ class AttendanceIntegrationTests {
         assertFalse(teacher.call("GET",unresolved,null,false).body().contains(tag));
         String export="/api/teacher/attendances/export?format=";
         assertEquals(403,a.call("GET",export+"csv",null,false).statusCode());
-        assertTrue(teacher.call("GET",export+"csv",null,false).body().contains("学生番号"));
+        assertTrue(teacher.call("GET",export+"csv",null,false).body().contains("学籍番号"));
         assertTrue(teacher.call("GET",export+"xlsx",null,false).body().startsWith("PK"));
     }
     @Test void studentRequestIsPrivateAndCanOnlyBeDecidedOnce() throws Exception {
@@ -456,12 +459,20 @@ class AttendanceIntegrationTests {
     }
     @Test void adminCreatesAccountsWithoutReturningCredentialsAndRejectsPrivilegeEscalation() throws Exception {
         Client admin=new Client().login("admin-demo");String suffix=java.util.UUID.randomUUID().toString().substring(0,8);
-        var r=admin.call("POST","/api/admin/students",Map.of("studentNo","N"+suffix,"displayName","追加テスト学生","loginId","user-"+suffix,"password","Fixture-only-password-987!","studentState","ENROLLED","isActive",true),true);
-        assertEquals(201,r.statusCode(),r.body());assertFalse(r.body().contains("password"));assertFalse(r.body().contains("Fixture-only"));String id=node(r).path("id").asText();String etag=node(r).path("etag").asText();
+        assertEquals(400,admin.call("POST","/api/admin/students",Map.of("studentNo","X"+suffix,"displayName","手入力不可","loginId","x-"+suffix,"password","Fixture-only-password-987!","studentState","ENROLLED","isActive",true),true).statusCode());
+        var r=admin.call("POST","/api/admin/students",Map.of("studentNo","N"+suffix,"displayName","追加テスト学生","loginId","user-"+suffix,"studentState","ENROLLED","isActive",true),true);
+        assertEquals(201,r.statusCode(),r.body());assertFalse(r.body().contains("passwordHash"));String id=node(r).path("id").asText();String etag=node(r).path("etag").asText();
+        String generated=node(r).path("initialPassword").asText();assertTrue(generated.matches("[A-HJ-NP-Za-km-z2-9]{12}"),generated);
+        assertFalse(admin.call("GET","/api/admin/students/"+id,null,false).body().contains(generated));
+        assertEquals(200,new Client().call("POST","/api/auth/login","loginId=user-"+suffix+"&password="+generated,true).statusCode());
         assertEquals(200,admin.call("PATCH","/api/admin/students/"+id,Map.of("etag",etag,"isActive",false),true).statusCode());
         assertEquals(409,admin.call("PATCH","/api/admin/students/"+id,Map.of("etag",etag,"isActive",true),true).statusCode());
         assertEquals(403,a.call("GET","/api/admin/students",null,false).statusCode());assertEquals(403,teacher.call("POST","/api/admin/subjects",Map.of(),true).statusCode());
         assertFalse(admin.call("GET","/api/admin/students",null,false).body().contains("password"));
+        // クラス別表示：どのクラスにも所属していない学生として出る。教員は絞り込めない
+        assertTrue(admin.call("GET","/api/admin/students?classId=none&q=user-"+suffix,null,false).body().contains("user-"+suffix));
+        assertEquals(400,admin.call("GET","/api/admin/teachers?classId=none",null,false).statusCode());
+        assertEquals(400,admin.call("GET","/api/admin/class-memberships?classId=none",null,false).statusCode());
     }
     @Test void adminSubjectValidatesReferencesDuplicatesAndNumericBounds() throws Exception {
         Client admin=new Client().login("admin-demo");String suffix=java.util.UUID.randomUUID().toString().substring(0,8);String type=jdbc.queryForObject("SELECT subject_type_id::text FROM subject_types ORDER BY subject_type_id LIMIT 1",String.class);
@@ -529,7 +540,7 @@ class AttendanceIntegrationTests {
     @Test void overlappingMembershipsRejectAndRollbackEntireTransaction() throws Exception {
         Client admin=new Client().login("admin-demo");String suffix=java.util.UUID.randomUUID().toString().substring(0,8);
         var room=node(admin.call("POST","/api/admin/classes",Map.of("academicYear",2026,"className","所属"+suffix,"grade",1,"isActive",true),true));
-        var student=node(admin.call("POST","/api/admin/students",Map.of("studentNo","M"+suffix,"displayName","所属検証","loginId","m-"+suffix,"password","Membership-fixture-123!","studentState","ENROLLED","isActive",true),true));
+        var student=node(admin.call("POST","/api/admin/students",Map.of("studentNo","M"+suffix,"displayName","所属検証","loginId","m-"+suffix,"studentState","ENROLLED","isActive",true),true));
         var row=Map.of("studentId",student.path("id").asText(),"classId",room.path("id").asText(),"attendanceNo",1,"validFrom","2026-01-01","validUntil","2026-06-01");
         assertEquals(201,admin.call("POST","/api/admin/class-memberships",row,true).statusCode());var adjacent=new java.util.HashMap<>(row);adjacent.put("validFrom","2026-06-01");adjacent.put("validUntil","2027-01-01");assertEquals(201,admin.call("POST","/api/admin/class-memberships",adjacent,true).statusCode());
         var overlap=new java.util.HashMap<>(row);overlap.put("validFrom","2026-05-31");overlap.put("validUntil","2026-12-31");assertEquals(409,admin.call("POST","/api/admin/class-memberships",overlap,true).statusCode());assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM class_memberships WHERE student_id=?",Integer.class,Long.parseLong(student.path("id").asText())));

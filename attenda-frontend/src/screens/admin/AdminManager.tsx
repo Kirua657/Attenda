@@ -1,6 +1,7 @@
 "use client";
 import { PasswordDialog } from "@/components/common/PasswordOptions";
 import CsvImport from "./CsvImport";
+import IssuedPasswords, { type IssuedAccount } from "./IssuedPasswords";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
@@ -20,7 +21,7 @@ function fieldLabel(field: AdminField) {
   return field.name === "lateConversionCount" ? "遅刻扱いから欠課1時限への換算回数" : field.label;
 }
 
-function RecordForm({ resource, row, options, onCancel, onSaved }: { resource: AdminResource; row: AdminRow | null; options: Record<string, AdminRow[]>; onCancel: () => void; onSaved: () => void }) {
+function RecordForm({ resource, row, options, onCancel, onSaved }: { resource: AdminResource; row: AdminRow | null; options: Record<string, AdminRow[]>; onCancel: () => void; onSaved: (saved: AdminRow) => void }) {
   const [values, setValues] = useState<Record<string, Value>>(() => Object.fromEntries(resource.fields.filter(f => !row || !f.createOnly).map(f => {
     let v: Value = row?.[f.name] ?? f.defaultValue ?? (f.type === "checkbox" ? false : "");
     if (f.type === "datetime-local" && v) v = localInput(new Date(String(v)), true);
@@ -52,7 +53,7 @@ function RecordForm({ resource, row, options, onCancel, onSaved }: { resource: A
       body[f.name] = f.type === "checkbox" ? Boolean(v) : v === "" || v === undefined || v === null ? null : f.type === "number" ? Number(v) : f.type === "datetime-local" ? fromLocal(String(v)) : v;
     }
     if (row) body.etag = row.etag;
-    try { await api<AdminRow>(`/api/admin/${resource.name}${row ? `/${row.id}` : ""}`, { method: row ? "PATCH" : "POST", body }); setValues({}); onSaved(); }
+    try { const saved = await api<AdminRow>(`/api/admin/${resource.name}${row ? `/${row.id}` : ""}`, { method: row ? "PATCH" : "POST", body }); setValues({}); onSaved(saved); }
     catch (e) { setError(errorMessage(e)); setReview(false); } finally { setBusy(false); }
   }
   return <dialog ref={dialog} className={styles.form} aria-labelledby="edit-heading" onCancel={e => {
@@ -60,6 +61,7 @@ function RecordForm({ resource, row, options, onCancel, onSaved }: { resource: A
     if (!busy) onCancel();
   }}><h2 id="edit-heading">{resource.label}の{row ? "変更" : "新規登録"}</h2>
     {resource.name === "subject-types" || resource.name === "courses" ? <p className="notice">卒研版の必要出席率を設定します。授業編成では科目の標準値を引き継ぎ、遅刻扱いの合計から欠課へ換算します。</p> : null}
+    {resource.name === "students" && !row && <p className="notice">初期パスワードは自動で作成されます（英字と数字の12文字）。登録後に1回だけ表示されるので、控えて本人に伝えてください。</p>}
     {resource.name === "lessons" && <p className="notice">1件が1時限です。開始前に教室・配置版を準備してください。休講には範囲・理由・予定数の取扱いが必要です。補講の振替元はREPLACEにした休講を選びます。</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {review ? <><p>登録内容を確認してください。</p><dl className={styles.review}>{visibleFields.map(f => <div key={f.name}><dt>{fieldLabel(f)}</dt><dd>{display(f)}</dd></div>)}</dl><div className="actions"><button disabled={busy} onClick={() => void save()}>{busy ? "保存中…" : "この内容で保存"}</button><button className="secondary" disabled={busy} onClick={() => setReview(false)}>入力に戻る</button></div></> : <form onSubmit={e => { e.preventDefault(); setReview(true); }}><div className={styles.fields}>{visibleFields.map(f => <label key={f.name} className={f.type === "checkbox" ? "check" : undefined}>{f.type === "checkbox" ? <><input type="checkbox" checked={Boolean(values[f.name])} onChange={e => update(f.name, e.target.checked)} />{fieldLabel(f)}</> : <>{fieldLabel(f)}{f.required && " *"}
@@ -76,13 +78,16 @@ function BulkFromClass({ options, onSaved }: { options: Record<string, AdminRow[
 }
 export default function AdminManager({ resourceName, initialQuery = "" }: { resourceName: string; initialQuery?: string }) {
   const [meta, setMeta] = useState<AdminResource | null>(null), [data, setData] = useState<PageResult<AdminRow> | null>(null), [options, setOptions] = useState<Record<string, AdminRow[]>>({});
+  const [classFilter, setClassFilter] = useState(""), [issued, setIssued] = useState<IssuedAccount[]>([]);
+  // 学生とクラス所属は、検索のほかにクラスごとに絞り込める
+  const byClass = resourceName === "students" || resourceName === "class-memberships";
   const [page, setPage] = useState(1), [query, setQuery] = useState(initialQuery), [revision, setRevision] = useState(0), [editing, setEditing] = useState<AdminRow | null | undefined>(undefined), [error, setError] = useState(""), [notice, setNotice] = useState("");
   useEffect(() => { const c = new AbortController(); api<{ items: AdminResource[] }>("/api/admin/resources", { signal: c.signal }).then(async r => {
     const m = r.items.find(x => x.name === resourceName); if (!m) throw new Error("この管理画面はありません。"); setMeta(m);
-    const refs = [...new Set(m.fields.map(f => f.reference).filter((v): v is string => v !== null).concat(resourceName === "course-students" ? ["classes"] : resourceName === "courses" ? ["subject-types"] : []))];
+    const refs = [...new Set(m.fields.map(f => f.reference).filter((v): v is string => v !== null).concat(resourceName === "course-students" || resourceName === "students" ? ["classes"] : resourceName === "courses" ? ["subject-types"] : []))];
     const entries = await Promise.all(refs.map(async name => [name, await allRows(name, c.signal)] as const)); if (!c.signal.aborted) setOptions(Object.fromEntries(entries));
   }).catch(e => { if (!c.signal.aborted) setError(errorMessage(e)); }); return () => c.abort(); }, [resourceName, revision]);
-  useEffect(() => { const c = new AbortController(); api<PageResult<AdminRow>>(`/api/admin/${resourceName}?page=${page}&q=${encodeURIComponent(query)}`, { signal: c.signal }).then(r => { setData(r); setError(""); }).catch(e => { if (!c.signal.aborted) setError(errorMessage(e)); }); return () => c.abort(); }, [resourceName, page, query, revision]);
+  useEffect(() => { const c = new AbortController(); api<PageResult<AdminRow>>(`/api/admin/${resourceName}?page=${page}&q=${encodeURIComponent(query)}${byClass && classFilter ? `&classId=${encodeURIComponent(classFilter)}` : ""}`, { signal: c.signal }).then(r => { setData(r); setError(""); }).catch(e => { if (!c.signal.aborted) setError(errorMessage(e)); }); return () => c.abort(); }, [resourceName, byClass, page, query, classFilter, revision]);
   const visible = resourceName === "lessons" ? ["lessonDate", "periodNo", "courseId", "startsAt", "executionStatus"] : resourceName === "courses" ? ["courseCode", "subjectId", "termId", "classId", "teacherId", "isActive"] : null;
   const fields = meta ? visible ? visible.map(n => meta.fields.find(f => f.name === n)).filter((f): f is AdminField => f !== undefined) : meta.fields.filter(f => !f.createOnly && f.name !== "password").slice(0, 5) : [];
   function cell(row: AdminRow, field: AdminField) {
@@ -93,7 +98,15 @@ export default function AdminManager({ resourceName, initialQuery = "" }: { reso
     return (field.type === "select" ? choiceLabel(value) : value) || "—";
   }
   const [resetTarget, setResetTarget] = useState<AdminRow | null>(null);
-  function saved(message = "保存しました。") { setEditing(undefined); setNotice(message); setRevision(v => v + 1); }
+  function saved(message = "保存しました。", accounts: IssuedAccount[] = []) { setEditing(undefined); setNotice(message); if (accounts.length) setIssued(accounts); setRevision(v => v + 1); }
+  function created(row: AdminRow) {
+    if (resourceName === "students" && typeof row.initialPassword === "string")
+      saved("学生を登録しました。初期パスワードを控えてください。", [{ studentNo: String(row.studentNo), displayName: String(row.displayName), loginId: String(row.loginId), initialPassword: row.initialPassword }]);
+    else saved();
+  }
+  // クラスごとの表示ボタン（新しい年度・名前順）
+  const classButtons = (options.classes ?? []).filter(c => c.isActive !== false)
+    .sort((a, b) => Number(b.academicYear ?? 0) - Number(a.academicYear ?? 0) || a.label.localeCompare(b.label, "ja"));
   return <>
     <header className="section-heading">
       <h1>{meta?.label ?? "管理データ"}管理</h1>
@@ -104,7 +117,15 @@ export default function AdminManager({ resourceName, initialQuery = "" }: { reso
     {resetTarget && <PasswordDialog target={resetTarget} close={() => setResetTarget(null)} />}
     {["students", "teachers", "lessons"].includes(resourceName) && <CsvImport key={resourceName} resource={resourceName} saved={saved} />}
     {notice && <p className="notice" role="status">{notice}</p>}{error && <p role="alert" className="error">{error}</p>}
+    {issued.length > 0 && <IssuedPasswords accounts={issued} close={() => setIssued([])} />}
     <section className="panel">
+      {byClass && <div className={styles.classFilter} role="group" aria-label="クラスごとに表示">
+        <span>クラス：</span>
+        {[{ id: "", label: "すべて" }, ...classButtons.map(c => ({ id: c.id, label: String(c.className ?? c.label) })),
+          ...(resourceName === "students" ? [{ id: "none", label: "クラス未所属" }] : [])].map(c =>
+          <button key={c.id || "all"} type="button" className="secondary compact" aria-pressed={classFilter === c.id}
+            onClick={() => { setClassFilter(c.id); setPage(1); }}>{c.label}</button>)}
+      </div>}
       <form className={`toolbar ${styles.listToolbar}`} onSubmit={e => {
         e.preventDefault();
         setQuery(String(new FormData(e.currentTarget).get("q") ?? ""));
@@ -115,11 +136,12 @@ export default function AdminManager({ resourceName, initialQuery = "" }: { reso
         <button className="secondary">検索</button>
       </form>
       {data && meta ? <>
-        <p className="muted">{data.total}件 / {page}ページ</p>
+        <p className="muted">{byClass && classFilter ? `${classFilter === "none" ? "クラス未所属" : classButtons.find(c => c.id === classFilter)?.className ?? ""}：` : ""}{data.total}件 / {page}ページ</p>
         <div className="table-scroll"><table className={styles.table}>
-          <thead><tr>{fields.map(field => <th key={field.name}>{field.label}</th>)}<th>操作</th></tr></thead>
+          <thead><tr>{fields.map(field => <th key={field.name}>{field.label}</th>)}{resourceName === "students" && <><th>クラス</th><th>出席番号</th></>}<th>操作</th></tr></thead>
           <tbody>{data.items.map(row => <tr key={row.id}>
             {fields.map(field => <td key={field.name}>{cell(row, field)}</td>)}
+            {resourceName === "students" && <><td>{textValue(row.currentClassName) || "—"}</td><td>{textValue(row.currentAttendanceNo) || "—"}</td></>}
             <td><div className={styles.rowActions}>
               <button className="secondary compact" disabled={resourceName === "lessons" && row.attendanceState !== "NOT_STARTED"}
                 onClick={() => { setNotice(""); setEditing(row); }}>変更</button>
@@ -138,6 +160,6 @@ export default function AdminManager({ resourceName, initialQuery = "" }: { reso
       </> : !error && <p aria-busy="true">管理データを取得しています…</p>}
     </section>{resourceName === "course-students" && <BulkFromClass options={options} onSaved={saved} />}
     {meta && editing !== undefined && <RecordForm key={`${resourceName}-${editing?.id ?? "new"}`} resource={meta}
-      row={editing} options={options} onCancel={() => setEditing(undefined)} onSaved={() => saved()} />}
+      row={editing} options={options} onCancel={() => setEditing(undefined)} onSaved={row => editing ? saved() : created(row)} />}
   </>;
 }

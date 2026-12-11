@@ -274,7 +274,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
           <strong>{reviewOnly ? "本人確認が必要な学生のみ" : "未登録・未確認のみ"}</strong>
           <button className="secondary compact" onClick={() => showRoster("all")}>全員を表示</button>
         </div>}
-        <label>氏名・学生番号で絞込み<input value={filter} onChange={e => setFilter(e.target.value)} /></label>
+        <label>氏名・学籍番号で絞込み<input value={filter} onChange={e => setFilter(e.target.value)} /></label>
         {(filter || pendingOnly || reviewOnly) && <p>一覧の表示 {shown.length}人 / 全体 {items.length}人</p>}
       </div>}
       {view === "seats" ? <SeatBoard roster={data} onSelect={student => {
@@ -283,7 +283,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
       }} disabled={busy} /> :
         <div className="table-scroll">
           <table>
-            <thead><tr><th>出席番号</th><th>学生番号</th><th>氏名</th><th>出席状態</th><th>初回登録時刻</th><th>備考</th><th>操作</th></tr></thead>
+            <thead><tr><th>出席番号</th><th>学籍番号</th><th>氏名</th><th>出席状態</th><th>初回登録時刻</th><th>備考</th><th>操作</th></tr></thead>
             <tbody>{shown.map(student => <tr key={student.studentId}>
               <td>{student.attendanceNo ?? "—"}</td>
               <td>{student.studentNo}</td>

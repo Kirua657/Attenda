@@ -18,13 +18,26 @@ import static com.attenda.backend.admin.AdminCatalog.*;
 public class ManagementService {
     private final JdbcTemplate jdbc;private final PasswordEncoder encoder;
     /** V9で用意した本館・別館の教室（例：本館702、別館101、本館702・703大広間）。 */
+    private static final SecureRandom RANDOM=new SecureRandom();
+    /** 初期パスワードに使う文字。見間違えやすい 0/O・1/l/I は使わない。 */
+    private static final String PASSWORD_CHARS="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    /** 学生の初期パスワード（12文字。英大文字・英小文字・数字を必ず含む）。初回ログインで本人が変更する。 */
+    static String initialPassword(){
+        while(true){
+            StringBuilder b=new StringBuilder();for(int i=0;i<12;i++)b.append(PASSWORD_CHARS.charAt(RANDOM.nextInt(PASSWORD_CHARS.length())));
+            String s=b.toString();
+            if(s.chars().anyMatch(Character::isDigit)&&s.chars().anyMatch(Character::isUpperCase)&&s.chars().anyMatch(Character::isLowerCase))return s;
+        }
+    }
     private static final java.util.regex.Pattern FIXED_ROOM=java.util.regex.Pattern.compile("(本館|別館)\\d{3}|本館702・703大広間");
     public ManagementService(JdbcTemplate jdbc,PasswordEncoder encoder){this.jdbc=jdbc;this.encoder=encoder;}
     public void admin(CurrentUser u){if(!u.admin())throw ApiException.forbidden();}
     private Resource resource(String name){Resource r=ALL.get(name);if(r==null)throw ApiException.missing();return r;}
     public List<Resource> schema(CurrentUser u){admin(u);return List.copyOf(ALL.values());}
     private String select(Resource r){
-        if(r.name().equals("students"))return "SELECT r.*,u.login_id,u.display_name,u.is_active FROM students r JOIN users u ON u.user_id=r.user_id";
+        // 今日時点で所属しているクラス（学生管理のクラス別表示に使う）
+        if(r.name().equals("students"))return "SELECT r.*,u.login_id,u.display_name,u.is_active,cm.class_id current_class_id,cm.class_name current_class_name,cm.attendance_no current_attendance_no FROM students r JOIN users u ON u.user_id=r.user_id"
+            +" LEFT JOIN LATERAL (SELECT m.class_id,c.class_name,m.attendance_no FROM class_memberships m JOIN classes c ON c.class_id=m.class_id WHERE m.student_id=r.student_id AND m.valid_from<=CURRENT_DATE AND (m.valid_until IS NULL OR m.valid_until>CURRENT_DATE) ORDER BY m.valid_from DESC LIMIT 1) cm ON true";
         if(r.name().equals("teachers"))return "SELECT r.teacher_id,r.user_id,r.teacher_code,u.login_id,u.display_name,(u.is_active AND r.is_active) is_active FROM teachers r JOIN users u ON u.user_id=r.user_id";
         if(r.name().equals("courses"))return "SELECT r.*,s.subject_name,t.term_name,cl.class_name FROM courses r JOIN subjects s ON s.subject_id=r.subject_id JOIN academic_terms t ON t.term_id=r.term_id JOIN classes cl ON cl.class_id=r.class_id";
         if(r.name().equals("lessons"))return "SELECT r.*,s.subject_name,c.course_code FROM lessons r JOIN courses c ON c.course_id=r.course_id JOIN subjects s ON s.subject_id=c.subject_id";
@@ -46,17 +59,29 @@ public class ManagementService {
         row.put("label",label);row.put("etag",etag(row));return row;
     }
     private String etag(Map<String,Object> row){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(new TreeMap<>(row).toString().getBytes(StandardCharsets.UTF_8)));}catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}}
-    public Map<String,Object> list(CurrentUser u,String name,int page,int pageSize,String q){
+    public Map<String,Object> list(CurrentUser u,String name,int page,int pageSize,String q){return list(u,name,page,pageSize,q,"");}
+    /** classId は学生とクラス所属で使う。学生：数字ならそのクラスに今日所属している学生、"none" ならどのクラスにも所属していない学生。クラス所属：そのクラスの所属（期間に関係なく全件）。 */
+    public Map<String,Object> list(CurrentUser u,String name,int page,int pageSize,String q,String classId){
         admin(u);Resource r=resource(name);if(page<1||pageSize<1||pageSize>200)throw ApiException.bad("ページは1以上、件数は1〜200で指定してください。");
         if(q==null)q="";if(q.length()>100)throw ApiException.bad("検索文字数は100文字以内です。");
         String search=q.toLowerCase(Locale.ROOT);
         // The selected resource is allow-listed. Text search uses a bound value, never an SQL fragment.
-        String extra=switch(name){case "students","teachers"->",u.display_name,u.login_id";case "class-memberships"->",u.display_name,s.student_no,c.class_name";case "course-students"->",u.display_name,s.student_no,c.course_code";case "courses"->",s.subject_name,t.term_name,cl.class_name";case "lessons"->",s.subject_name,c.course_code";default->"";};
+        String extra=switch(name){case "students"->",u.display_name,u.login_id,cm.class_name";case "teachers"->",u.display_name,u.login_id";case "class-memberships"->",u.display_name,s.student_no,c.class_name";case "course-students"->",u.display_name,s.student_no,c.course_code";case "courses"->",s.subject_name,t.term_name,cl.class_name";case "lessons"->",s.subject_name,c.course_code";default->"";};
         String base=select(r);String where=" WHERE lower(concat_ws(' ',row_to_json(r)::text"+extra+")) LIKE ?";
-        Object[] params=new Object[]{"%"+search+"%"};
+        List<Object> filter=new ArrayList<>(List.of("%"+search+"%"));String order=" ORDER BY r."+r.id()+" DESC";
+        if(classId!=null&&!classId.isBlank()){
+            if(name.equals("class-memberships")){
+                try{filter.add(Long.parseLong(classId));}catch(NumberFormatException e){throw ApiException.bad("クラスを確認してください。");}
+                where+=" AND r.class_id=?";order=" ORDER BY r.attendance_no, r.valid_from DESC, r.membership_id DESC";
+            }
+            else if(!name.equals("students"))throw ApiException.bad("クラスで絞り込めるのは学生とクラス所属だけです。");
+            else if(classId.equals("none"))where+=" AND cm.class_id IS NULL";
+            else{where+=" AND cm.class_id=?";try{filter.add(Long.parseLong(classId));}catch(NumberFormatException e){throw ApiException.bad("クラスを確認してください。");}order=" ORDER BY cm.attendance_no, r.student_id";}
+        }
+        Object[] params=filter.toArray();
         long total=jdbc.queryForObject("SELECT count(*) FROM ("+base+where+") x",Long.class,params);
         List<Object> args=new ArrayList<>(Arrays.asList(params));args.add(pageSize);args.add(((long)page-1)*pageSize);
-        List<Map<String,Object>> rows=Rows.query(jdbc,base+where+" ORDER BY r."+r.id()+" DESC LIMIT ? OFFSET ?",args.toArray());rows.forEach(x->clean(r,x));
+        List<Map<String,Object>> rows=Rows.query(jdbc,base+where+order+" LIMIT ? OFFSET ?",args.toArray());rows.forEach(x->clean(r,x));
         return Map.of("items",rows,"total",total,"page",page,"pageSize",pageSize);
     }
     public Map<String,Object> get(CurrentUser u,String name,long id){admin(u);Resource r=resource(name);return clean(r,Rows.one(jdbc,select(r)+" WHERE r."+r.id()+"=?",id));}
@@ -161,6 +186,8 @@ public class ManagementService {
         // 校舎の教室名は座席管理の建物図と対応しているため、名前を変えると図から選べなくなる。
         if(name.equals("classrooms"))checkClassroom(old,changed);
         Map<String,Object> v=new LinkedHashMap<>();if(old!=null)v.putAll(old);v.putAll(changed);validate(r,v,id==null?0:id,old);
+        // 学生の初期パスワードは管理者が決めず自動で作る。作成時の応答で1回だけ返す。
+        String generated=id==null&&name.equals("students")?initialPassword():null;if(generated!=null)v.put("password",generated);
         if(name.equals("students")||name.equals("teachers")){
             boolean teacher=name.equals("teachers");long user;
             if(id==null){user=jdbc.queryForObject("INSERT INTO users(login_id,password_hash,display_name,role,is_active,created_at,updated_at,password_change_required) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,true) RETURNING user_id",Long.class,v.get("loginId"),encoder.encode((String)v.get("password")),v.get("displayName"),teacher?"TEACHER":"STUDENT",v.get("isActive"));
@@ -174,7 +201,9 @@ public class ManagementService {
             if(name.equals("lessons")){db.put("late_after_at",v.get("startsAt"));if(id==null)db.put("attendance_state","NOT_STARTED");}
             if(id==null){String columns=String.join(",",db.keySet());String marks=String.join(",",Collections.nCopies(db.size(),"?"));id=jdbc.queryForObject("INSERT INTO "+r.table()+"("+columns+") VALUES ("+marks+") RETURNING "+r.id(),Long.class,db.values().toArray());}
             else {if(name.equals("periods"))db.remove("period_no");List<Object> args=new ArrayList<>(db.values());args.add(id);jdbc.update("UPDATE "+r.table()+" SET "+db.keySet().stream().map(k->k+"=?").collect(Collectors.joining(","))+" WHERE "+r.id()+"=?",args.toArray());}
-        }return get(u,name,id);
+        }Map<String,Object> saved=get(u,name,id);
+        if(generated!=null){saved=new LinkedHashMap<>(saved);saved.put("initialPassword",generated);}
+        return saved;
     }
     /** 本館・別館の教室は固定。名前の変更・同じ形式の名前での新規登録・座席なしへの変更はできない。 */
     private void checkClassroom(Map<String,Object> old,Map<String,Object> changed){

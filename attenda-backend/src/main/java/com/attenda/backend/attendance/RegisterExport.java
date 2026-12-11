@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.*;
 public class RegisterExport {
     private final ReportingService reports;
     private final AuthService auth;
-    private static final String[] COLUMNS = {"授業日","時限","授業コード","科目","学生番号","氏名","出席区分","遅刻","早退","初回登録（日本時間）","退出（日本時間）","確定状況","授業ID"};
+    private static final String[] COLUMNS = {"授業日","時限","授業コード","科目","学籍番号","氏名","出席区分","遅刻","早退","初回登録（日本時間）","退出（日本時間）","確定状況","授業ID"};
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.of("Asia/Tokyo"));
 
     public RegisterExport(ReportingService reports, AuthService auth) {

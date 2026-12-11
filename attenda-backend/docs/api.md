@@ -93,10 +93,10 @@ date省略時は日本時間の今日です。授業の共通項目はフロン�
 | PUT | /api/admin/lessons/{id}/seat-assignments | revisionとitems（studentId、seatIdの配列）で集合を置換。開始前だけ |
 
 管理resourceはstudents,teachers,classes,academic-terms,subject-types,subjects,courses,periods,timetables,class-memberships,course-students,classrooms,lessonsに限定します。
-一覧はitems,total,page,pageSize。pageは1から、pageSizeは1〜200、qは100文字以下です。from/until検索は両端の日付を含みます。
+一覧はitems,total,page,pageSize。pageは1から、pageSizeは1〜200、qは100文字以下です。studentsは classId（クラスID、または所属なしは none）で今日時点の所属クラスに、class-membershipsは classId（クラスID）でそのクラスの所属（期間に関係なく、出席番号順）に絞り込めます。学生の行には currentClassId・currentClassName・currentAttendanceNo が付きます。from/until検索は両端の日付を含みます。
 保存項目と表示名は/api/admin/resourcesを契約の正本とします。IDは文字列、件数・時限・配置版は数値です。
 管理更新はGETで返ったetagをPATCHに指定し、不一致は409 STALE_VERSIONです。任意のテーブルや列名は指定できません。
-アカウント作成時のpasswordは12文字以上・UTF-8で72バイト以内。passwordHashや入力passwordは保存応答と一覧へ含めません。
+教員の作成時のpasswordは12文字以上・UTF-8で72バイト以内。学生はpasswordを指定できず、サーバーが初期パスワード（英字と数字の12文字、0/O・1/l/Iを除く）を作り、作成の応答の initialPassword で1回だけ返します。passwordHashや入力passwordは保存応答と一覧へ含めません。
 物理削除は提供しません。アカウント等はisActive=false、期間データはvalidUntilで終了します。
 
 ### 集計の応答
@@ -114,7 +114,7 @@ RULE_LOCKED、ROSTER_LOCKED、MEMBERSHIP_LOCKED、SEATS_LOCKED、SEAT_DUPLICATE�
 
 ## アカウントと一括登録
 
-- POST /api/admin/{resource}/import は管理者専用です。students、teachers、lessons のいずれかを指定します。フロントでCSVを解析し、ヘッダーを除いた文字列の二次元配列を1〜100件送ります。全件を同一トランザクションで作成し、added を返します。列は各画面のひな形順です。
+- POST /api/admin/{resource}/import は管理者専用です。students、teachers、lessons のいずれかを指定します。フロントでCSVを解析し、ヘッダーを除いた文字列の二次元配列を1〜100件送ります。全件を同一トランザクションで作成し、added を返します。列は各画面のひな形順です。学生は「学籍番号,氏名,ログインID,在籍状態」で、応答の accounts に学籍番号・氏名・ログインID・initialPassword を1回だけ返します。
 - GET /api/auth/me の passwordChangeRequired が true の間は、本人情報取得、変更、ログアウト以外の業務操作ができません。
 - POST /api/auth/password は currentPassword と newPassword を受け取ります。成功後は全セッションが無効になります。
 - POST /api/admin/users/{id}/reset-password は有効な学生・教員のユーザーID、本文に loginId と管理者本人の currentPassword が必要です。temporaryPassword を返し、期限は発行から24時間です。応答をログに残さないでください。

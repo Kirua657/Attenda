@@ -19,7 +19,7 @@ public final class AdminCatalog {
     public static final Map<String,Resource> ALL=new LinkedHashMap<>();
     private static void add(String n,String l,String t,String id,Field...fs){ALL.put(n,new Resource(n,l,t,id,List.of(fs)));}
     static {
-        add("students","学生","students","student_id",text("studentNo","学生番号",20),text("displayName","氏名",50),create("loginId","ログインID","text",50),create("password","初期パスワード","password",72),text("studentState","在籍状態",20),bool("isActive","有効"));
+        add("students","学生","students","student_id",text("studentNo","学籍番号",20),text("displayName","氏名",50),create("loginId","ログインID","text",50),text("studentState","在籍状態",20),bool("isActive","有効"));
         add("teachers","教員","teachers","teacher_id",text("teacherCode","教員コード",20),text("displayName","氏名",50),create("loginId","ログインID","text",50),create("password","初期パスワード","password",72),bool("isActive","有効"));
         add("classes","クラス","classes","class_id",num("academicYear","年度",2000,2200,2026),text("className","クラス名",20),num("grade","学年",1,10,1),bool("isActive","有効"));
         add("academic-terms","学期","academic_terms","term_id",num("academicYear","年度",2000,2200,2026),text("termName","学期名",20),date("startsOn","開始日",true),date("endsOn","最終日（この日を含む）",true));
