@@ -16,5 +16,6 @@ public class SeatController {
     @GetMapping("/api/admin/lessons/{id}/seats") Object adminView(Authentication a,@PathVariable long id){return seats.view(auth.current(a),id);}
     @PutMapping("/api/admin/lessons/{id}/seat-assignments") Object assign(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> body){return seats.assign(auth.current(a),id,body);}
     @GetMapping("/api/admin/classrooms/{id}/layouts") Object layouts(Authentication a,@PathVariable long id){return seats.layouts(auth.current(a),id);}
+    @PutMapping("/api/admin/classrooms/{id}/current-layout") Object current(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> body){return seats.setCurrentLayout(auth.current(a),id,body);}
     @PostMapping("/api/admin/classrooms/{id}/layouts") @ResponseStatus(HttpStatus.CREATED) Object create(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> body){return seats.createLayout(auth.current(a),id,body);}
 }

@@ -11,7 +11,7 @@ async function response<T>(res: Response): Promise<T> {
   if (data === null) throw new Error("応答を確認できませんでした。画面を更新してください。");
   return data as T;
 }
-export async function api<T>(path: string, options: { method?: "GET" | "POST" | "PATCH" | "PUT"; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function api<T>(path: string, options: { method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const method = options.method ?? "GET";
   const headers = new Headers();
   if (method !== "GET") {
