@@ -99,6 +99,69 @@ class AttendanceIntegrationTests {
             """,Long.class,start,BASE.atOffset(ZoneOffset.UTC).plusHours(1),BASE.atOffset(ZoneOffset.UTC).plusSeconds(20));
         teacher=new Client().login("teacher-demo"); a=new Client().login("student-a"); b=new Client().login("student-b");
     }
+    @Test void fortyIndependentSessionsRegisterAndRetryWithoutDuplicateAttendance() throws Exception {
+        long course=jdbc.queryForObject("""
+            INSERT INTO courses(course_code,subject_id,term_id,class_id,teacher_id,planned_total_periods,required_numerator,
+                required_denominator,late_conversion_count,early_conversion_count,is_active)
+            SELECT 'UT-BURST',subject_id,term_id,class_id,teacher_id,1,2,3,3,3,true FROM courses WHERE course_code='DEV-C1'
+            RETURNING course_id
+            """,Long.class);
+        jdbc.update("UPDATE lessons SET course_id=? WHERE lesson_id=?",course,lesson);
+        var clients=new java.util.ArrayList<Client>();
+        for(int i=0;i<40;i++){
+            String login="ut-burst-"+i;
+            long uid=jdbc.queryForObject("""
+                INSERT INTO users(login_id,password_hash,display_name,role,is_active,created_at,updated_at)
+                SELECT ?,password_hash,?,'STUDENT',true,now(),now() FROM users WHERE login_id='student-a' RETURNING user_id
+                """,Long.class,login,login);
+            long sid=jdbc.queryForObject("INSERT INTO students(user_id,student_no,student_state) VALUES(?,?,'ACTIVE') RETURNING student_id",Long.class,uid,login);
+            jdbc.update("INSERT INTO course_students(course_id,student_id,valid_from,assignment_source) VALUES(?,?,'2026-10-01','INDIVIDUAL')",course,sid);
+            clients.add(new Client().login(login));
+        }
+        String token=open().path("qrPayload").asText();
+        var start=new java.util.concurrent.CountDownLatch(1);
+        var ready=new java.util.concurrent.CountDownLatch(40);
+        try(var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()){
+            var registrations=clients.stream().map(client->pool.submit(()->{
+                ready.countDown();start.await();return register(client,token);
+            })).toList();
+            boolean waiting=ready.await(10,java.util.concurrent.TimeUnit.SECONDS);
+            long before=System.nanoTime();
+            start.countDown();
+            assertTrue(waiting);
+            for(var registration:registrations){
+                var response=registration.get(30,java.util.concurrent.TimeUnit.SECONDS);
+                assertEquals(201,response.statusCode(),response.body());
+            }
+            System.out.println("Burst 40/40 in "+(System.nanoTime()-before)/1_000_000+" ms");
+        }
+        assertEquals(409,register(clients.get(0),token).statusCode());
+        verification.checkPending();
+        assertEquals(40,jdbc.queryForObject("SELECT count(*) FROM attendances WHERE lesson_id=?",Integer.class,lesson));
+        assertEquals(40,jdbc.queryForObject("SELECT count(*) FROM attendance_verification_logs WHERE lesson_id=? AND check_state='CLEAR'",Integer.class,lesson));
+    }
+    @Test void promotionIsRestrictedAtomicAndRetainsOriginalMembership() throws Exception {
+        var admin=new Client().login("admin-demo");
+        var base="/api/admin/operations";
+        assertEquals(403,a.call("GET",base+"/report",null,false).statusCode());
+        long source=jdbc.queryForObject("INSERT INTO classes(academic_year,class_name,grade,is_active) VALUES(2032,'UT-A',1,true) RETURNING class_id",Long.class);
+        long target=jdbc.queryForObject("INSERT INTO classes(academic_year,class_name,grade,is_active) VALUES(2033,'UT-B',2,true) RETURNING class_id",Long.class);
+        long student=jdbc.queryForObject("INSERT INTO users(login_id,password_hash,display_name,role,is_active,created_at,updated_at) VALUES('ut-rollover','unused','UT','STUDENT',true,now(),now()) RETURNING user_id",Long.class);
+        long sid=jdbc.queryForObject("INSERT INTO students(user_id,student_no,student_state) VALUES(?,'UT-ROLL','ACTIVE') RETURNING student_id",Long.class,student);
+        long mid=jdbc.queryForObject("INSERT INTO class_memberships(student_id,class_id,attendance_no,valid_from) VALUES(?,?,1,'2032-04-01') RETURNING membership_id",Long.class,sid,source);
+        var selected=Map.of("studentId",Long.toString(sid),"membershipId",Long.toString(mid),"attendanceNo",1);
+        var promotion=Map.of("source",Long.toString(source),"target",Long.toString(target),"year",2033,"members",java.util.List.of(selected));
+        assertEquals(1,node(admin.call("GET",base+"/candidates/"+source,null,false)).size());
+        assertEquals(403,teacher.call("POST",base+"/promote",promotion,true).statusCode());
+        var bad=Map.of("source",source,"target",target,"year",2033,"members",java.util.List.of(selected,selected));
+        assertEquals(409,admin.call("POST",base+"/promote",bad,true).statusCode());
+        assertNull(jdbc.queryForObject("SELECT valid_until FROM class_memberships WHERE membership_id=?",String.class,mid));
+        var response=admin.call("POST",base+"/promote",promotion,true);
+        assertEquals(200,response.statusCode(),response.body());
+        assertEquals("2033-04-01",jdbc.queryForObject("SELECT valid_until::text FROM class_memberships WHERE membership_id=?",String.class,mid));
+        assertEquals(0,node(admin.call("GET",base+"/candidates/"+source,null,false)).size());
+        assertTrue(node(admin.call("GET",base+"/report",null,false)).path("activity").size()>=2);
+    }
     @Test void monthlyDraftIsPrivateAndPublicationIsAtomic() throws Exception {
         var admin=new Client().login("admin-demo");
         var id=jdbc.queryForMap("SELECT class_id,course_id,teacher_id FROM courses WHERE course_code='DEV-C1'");
@@ -132,6 +195,122 @@ class AttendanceIntegrationTests {
         assertEquals(before+1,node(a.call("GET",mine,null,false)).size());
         assertEquals(2,node(admin.call("GET",url,null,false)).path("draft").path("slots").size());
     }
+    @Test void jointClassPublishesOneLessonForBothBoards() throws Exception {
+        Client admin=new Client().login("admin-demo");
+        var course=jdbc.queryForMap("SELECT course_id,teacher_id,class_id FROM courses WHERE course_code='DEV-C1'");
+        long clazz=jdbc.queryForObject("INSERT INTO classes(academic_year,class_name,grade,is_active) VALUES (2026,?,3,true) RETURNING class_id",Long.class,"合同"+lesson);
+        String student="J"+lesson;
+        var added=admin.call("POST","/api/admin/students",Map.of("studentNo",student,"displayName","合同受講生","loginId",student,
+            "password","Joint-fixture-password!","studentState","ENROLLED","isActive",true),true);
+        assertEquals(201,added.statusCode(),added.body());
+        String sid=node(added).path("id").asText();
+        assertEquals(201,admin.call("POST","/api/admin/class-memberships",Map.of("classId",String.valueOf(clazz),
+            "studentId",sid,"attendanceNo",1,"validFrom","2026-08-01"),true).statusCode());
+        assertEquals(201,admin.call("POST","/api/admin/course-students",Map.of("courseId",course.get("course_id").toString(),
+            "studentId",sid,"validFrom","2026-08-03","validUntil","2026-08-04","assignmentSource","CLASS","reason","合同授業"),true).statusCode());
+        String path="/api/admin/monthly/"+clazz+"/2026-08";
+        var slot=new java.util.HashMap<String,Object>(Map.of("date","2026-08-04","period",1,
+            "courseId",course.get("course_id").toString(),"teacherId",course.get("teacher_id").toString(),"online",true));
+        assertEquals(400,admin.call("PUT",path,Map.of("revision",0,"slots",java.util.List.of(slot)),true).statusCode());
+        slot.put("date","2026-08-03");
+        assertEquals(200,admin.call("PUT",path,Map.of("revision",0,"slots",java.util.List.of(slot)),true).statusCode());
+        var published=admin.call("POST",path+"/publish?revision=1",null,true);
+        assertEquals(200,published.statusCode(),published.body());
+        String joint=node(admin.call("GET",path,null,false)).path("lessons").get(0).path("lessonId").asText();
+        var primary=node(admin.call("GET","/api/admin/monthly/"+course.get("class_id")+"/2026-08",null,false)).path("lessons");
+        assertTrue(primary.valueStream().anyMatch(l->joint.equals(l.path("lessonId").asText())));
+        assertEquals(200,admin.call("GET",path+"/excel",null,false).statusCode());
+    }
+
+    @Test void classroomAislesAreNotAssignableAndAreExcludedFromCapacity() throws Exception {
+        Client admin=new Client().login("admin-demo");
+        long classroom=jdbc.queryForObject("INSERT INTO classrooms(classroom_name,current_layout_version,is_active) VALUES (?,1,true) RETURNING classroom_id",Long.class,"通路テスト"+lesson);
+        String url="/api/admin/classrooms/"+classroom+"/layouts";
+        var response=admin.call("POST",url,Map.of("rows",2,"columns",3,"aisles",java.util.List.of("1-2","2-2","2-3")),true);
+        assertEquals(201,response.statusCode(),response.body());
+        assertEquals(3,node(response).path("seatCount").asInt());
+        assertEquals(3,node(admin.call("GET",url,null,false)).path("items").get(0).path("seatCount").asInt());
+        assertEquals(400,admin.call("POST",url,Map.of("rows",2,"columns",3,"aisles",java.util.List.of("3-1")),true).statusCode());
+        assertEquals(1,node(admin.call("GET",url,null,false)).path("items").size());
+    }
+
+    @Test void administratorsCanReadRostersButCannotRunReception() throws Exception {
+        Client admin=new Client().login("admin-demo");
+        assertEquals(200,admin.call("GET",path("roster"),null,false).statusCode());
+        for(String action:java.util.List.of("open","close","qr/current","finalize","record-past"))
+            assertEquals(403,admin.call("POST",path(action),rule(),true).statusCode(),action);
+    }
+
+    @Test void lessonEditsAndCsvRespectTimeConflicts() throws Exception {
+        Client admin = new Client().login("admin-demo");
+        String path = "/api/admin/lessons";
+        String date = jdbc.queryForObject("""
+            SELECT d::date::text FROM generate_series(date '2026-12-01',date '2026-12-31','1 day') d
+            WHERE NOT EXISTS (SELECT FROM lessons WHERE lesson_date=d::date) ORDER BY d LIMIT 1
+            """,String.class);
+        String course = jdbc.queryForObject("SELECT course_id FROM courses WHERE course_code='DEV-C1'",String.class);
+        String teacher = jdbc.queryForObject("SELECT teacher_id FROM teachers WHERE teacher_code='DEV-T1'",String.class);
+        var first = Map.of("courseId",course,"teacherId",teacher,"periodNo","1","lessonDate",date,
+            "startsAt",date+"T09:15:00+09:00","endsAt",date+"T10:45:00+09:00","deliveryMode","ONLINE",
+            "executionStatus","PLANNED","planTreatment","COUNT","isMakeup",false);
+        var created = admin.call("POST",path,first,true);
+        assertEquals(201,created.statusCode(),created.body());
+        String url = path+"/"+node(created).path("id").asText();
+        long room = jdbc.queryForObject("INSERT INTO classrooms(classroom_name,current_layout_version,is_active) VALUES (?,1,true) RETURNING classroom_id",Long.class,"時間割テスト"+lesson);
+        jdbc.update("INSERT INTO seats(classroom_id,layout_version,seat_code,row_position,column_position,is_active) VALUES (?,1,'A1',1,1,true)",room);
+        var edit = admin.call("PATCH",url,Map.of("etag",node(created).path("etag").asText(),"deliveryMode","NORMAL",
+            "classroomId",Long.toString(room),"seatLayoutVersion",1),true);
+        assertEquals(200,edit.statusCode(),edit.body());
+        var sameRoom = new java.util.HashMap<String,Object>(first);
+        sameRoom.put("courseId",jdbc.queryForObject("SELECT course_id FROM courses WHERE course_code='DEV-C2'",String.class));
+        sameRoom.put("teacherId",jdbc.queryForObject("SELECT teacher_id FROM teachers WHERE teacher_code='DEV-T2'",String.class));
+        sameRoom.put("deliveryMode","NORMAL");
+        sameRoom.put("classroomId",Long.toString(room));
+        sameRoom.put("seatLayoutVersion",1);
+        var roomConflict = admin.call("POST",path,sameRoom,true);
+        assertEquals(409,roomConflict.statusCode(),roomConflict.body());
+        assertTrue(roomConflict.body().contains("教室が使用中"),roomConflict.body());
+
+        var adjacent = java.util.List.of("DEV-C2","DEV-T1",date,"1","10:45","12:15","ONLINE");
+        var overlap = java.util.List.of("DEV-C2","DEV-T1",date,"1","09:30","10:00","NORMAL");
+        var batch = admin.call("POST",path+"/import",java.util.List.of(adjacent,overlap),true);
+        assertEquals(409,batch.statusCode(),batch.body());
+        assertTrue(batch.body().contains("2件目") && batch.body().contains("担当教員"),batch.body());
+        var single = admin.call("POST",path+"/import",java.util.List.of(adjacent),true);
+        assertEquals(200,single.statusCode(),single.body());
+
+        var studentConflict = java.util.List.of("DEV-C1","DEV-T2",date,"1","09:30","10:00","ONLINE");
+        var rejected = admin.call("POST",path+"/import",java.util.List.of(studentConflict),true);
+        assertEquals(409,rejected.statusCode(),rejected.body());
+        assertTrue(rejected.body().contains("履修者"),rejected.body());
+        var cancelled = admin.call("PATCH",url,Map.of("etag",node(edit).path("etag").asText(),
+            "executionStatus","CANCELLED","planTreatment","REMOVE","cancellationScope","LESSON","cancellationNote","休講"),true);
+        assertEquals(200,cancelled.statusCode(),cancelled.body());
+        assertEquals(200,admin.call("POST",path+"/import",java.util.List.of(overlap),true).statusCode());
+    }
+
+    @Test void simultaneousLessonImportsCannotDoubleBookATeacher() throws Exception {
+        Client firstAdmin = new Client().login("admin-demo");
+        Client secondAdmin = new Client().login("admin-demo");
+        String date = jdbc.queryForObject("""
+            SELECT d::date::text FROM generate_series(date '2026-09-01',date '2026-09-30','1 day') d
+            WHERE NOT EXISTS (SELECT FROM lessons WHERE lesson_date=d::date) ORDER BY d LIMIT 1
+            """,String.class);
+        var first = java.util.List.of("DEV-C1","DEV-T1",date,"1","09:15","10:45","NORMAL");
+        var second = java.util.List.of("DEV-C2","DEV-T1",date,"1","10:00","11:00","NORMAL");
+        String path = "/api/admin/lessons/import";
+        var inFlight = CompletableFuture.supplyAsync(() -> {
+            try {
+                return firstAdmin.call("POST",path,java.util.List.of(first),true).statusCode();
+            } catch (Exception e) {
+                throw new java.util.concurrent.CompletionException(e);
+            }
+        });
+        var other = secondAdmin.call("POST",path,java.util.List.of(second),true);
+        assertEquals(java.util.List.of(200,409),java.util.stream.Stream.of(inFlight.join(),other.statusCode()).sorted().toList());
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM lessons WHERE lesson_date=?::date",Integer.class,date));
+    }
+
     @Test void completeFlowKeepsPendingUntilFinalized() throws Exception {
         String token=open().path("qrPayload").asText();
         assertNotEquals(token,jdbc.queryForObject("SELECT token_hash FROM attendance_sessions WHERE lesson_id=?",String.class,lesson));
@@ -271,6 +450,16 @@ class AttendanceIntegrationTests {
         assertEquals(200,teacher.call("POST",requests+"/"+id+"/resolve",Map.of("decision","RETURNED","response","詳細が必要です","version",2),true).statusCode());
         assertEquals(2,roster().path("items").get(0).path("version").asInt());
         assertEquals(200,a.call("GET","/api/student/attendances",null,false).statusCode());
+        assertEquals(200,a.call("POST",target,Map.of("version",2,"requestKind","SPECIAL_ABSENCE","reason","特別欠席の申請"),true).statusCode());
+        var special=node(teacher.call("GET",requests+"?lessonId="+lesson,null,false)).path("items").get(0);
+        assertEquals("SPECIAL_ABSENCE",special.path("requestKind").asText());
+        var approveUrl=requests+"/"+special.path("requestId").asText()+"/resolve";
+        var resolution=new java.util.HashMap<String,Object>(accept);
+        resolution.put("version",2);
+        assertEquals(400,teacher.call("POST",approveUrl,resolution,true).statusCode());
+        resolution.put("statusCode","SPECIAL_ABSENCE");
+        assertEquals(200,teacher.call("POST",approveUrl,resolution,true).statusCode());
+        assertEquals("SPECIAL_ABSENCE",roster().path("items").get(0).path("statusCode").asText());
     }
 
     @Test void authorizationCsrfAndEligibilityAreEnforced() throws Exception {
@@ -480,7 +669,17 @@ class AttendanceIntegrationTests {
         assertEquals(1, version.path("rowCount").asInt());
         assertEquals(2, version.path("columnCount").asInt());
         assertEquals(2, version.path("seatCount").asInt());
-        var l=node(admin.call("GET","/api/admin/lessons/"+lesson,null,false));var update=admin.call("PATCH","/api/admin/lessons/"+lesson,Map.of("etag",l.path("etag").asText(),"classroomId",classroom,"seatLayoutVersion",1),true);assertEquals(200,update.statusCode(),update.body());
+        // Give the seating scenario its own day, separate from the shared attendance fixtures.
+        var date = jdbc.queryForObject("""
+            SELECT d::date FROM generate_series(date '2026-10-01',date '2026-10-31','1 day') d
+            WHERE NOT EXISTS (SELECT FROM lessons WHERE lesson_date=d::date) ORDER BY d LIMIT 1
+            """, java.time.LocalDate.class);
+        var start = date.atTime(9,15).atOffset(ZoneOffset.ofHours(9));
+        var l=node(admin.call("GET","/api/admin/lessons/"+lesson,null,false));
+        var update=admin.call("PATCH","/api/admin/lessons/"+lesson,Map.of("etag",l.path("etag").asText(),
+            "lessonDate",date.toString(),"startsAt",start.toString(),"endsAt",start.plusMinutes(90).toString(),
+            "classroomId",classroom,"seatLayoutVersion",1),true);
+        assertEquals(200,update.statusCode(),update.body());
         var view=node(admin.call("GET","/api/admin/lessons/"+lesson+"/seats",null,false));String seat=view.path("seats").get(0).path("seatId").asText();String student=view.path("unassigned").get(0).path("studentId").asText();
         assertEquals(200,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",Map.of("revision",view.path("revision").asText(),"items",java.util.List.of(Map.of("studentId",student,"seatId",seat))),true).statusCode());
         var stale = admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",Map.of("revision",view.path("revision").asText(),"items",java.util.List.of()),true);
@@ -502,7 +701,11 @@ class AttendanceIntegrationTests {
         assertEquals(403,a.call("GET","/api/admin/seat-options?date=2026-10-20",null,false).statusCode());
         admin.call("POST","/api/admin/classrooms/"+classroom+"/layouts",Map.of("rows",2,"columns",2),true);
         assertEquals(2,node(teacher.call("GET",path("seats"),null,false)).path("seats").size());
-        open();assertEquals(409,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",Map.of("items",java.util.List.of()),true).statusCode());assertEquals(403,a.call("GET",path("seats"),null,false).statusCode());
+        clock.value.set(start.toInstant());
+        var opened=teacher.call("POST",path("open"),Map.of("expiresInSeconds",60,"attendanceBaseAt",start.toString(),
+            "lateAfterAt",start.plusMinutes(1).toString(),"reason","座席テスト"),true);
+        assertEquals(200,opened.statusCode(),opened.body());
+        assertEquals(409,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",Map.of("items",java.util.List.of()),true).statusCode());assertEquals(403,a.call("GET",path("seats"),null,false).statusCode());
     }
 
     @Test void periodTermAndZeroNumeratorHaveValidCreateAndUpdateContracts() throws Exception {

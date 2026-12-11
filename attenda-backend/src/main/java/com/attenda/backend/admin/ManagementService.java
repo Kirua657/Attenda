@@ -17,6 +17,8 @@ import static com.attenda.backend.admin.AdminCatalog.*;
 @Transactional
 public class ManagementService {
     private final JdbcTemplate jdbc;private final PasswordEncoder encoder;
+    /** V9で用意した本館・別館の教室（例：本館702、別館101、本館702・703大広間）。 */
+    private static final java.util.regex.Pattern FIXED_ROOM=java.util.regex.Pattern.compile("(本館|別館)\\d{3}|本館702・703大広間");
     public ManagementService(JdbcTemplate jdbc,PasswordEncoder encoder){this.jdbc=jdbc;this.encoder=encoder;}
     public void admin(CurrentUser u){if(!u.admin())throw ApiException.forbidden();}
     private Resource resource(String name){Resource r=ALL.get(name);if(r==null)throw ApiException.missing();return r;}
@@ -85,6 +87,8 @@ public class ManagementService {
     private static LocalDate day(Map<String,Object> row,String key){Object v=row.get(key);return v==null?null:LocalDate.parse(v.toString());}
     private static boolean eligible(Map<String,Object> row,LocalDate date){return !date.isBefore(day(row,"validFrom"))&&(row.get("validUntil")==null||date.isBefore(day(row,"validUntil")));}
     private void validate(Resource r,Map<String,Object> v,long id,Map<String,Object> old){
+        if (r.name().equals("calendar-events") && day(v,"startsOn").isAfter(day(v,"endsOn")))
+            throw ApiException.bad("最終日は開始日以降を指定してください。");
         if(v.containsKey("requiredNumerator")&&number(v,"requiredNumerator")>number(v,"requiredDenominator"))throw ApiException.bad("必要率の分子は分母以下です。");
         if(v.containsKey("validFrom")&&v.get("validUntil")!=null&&!day(v,"validFrom").isBefore(day(v,"validUntil")))throw ApiException.bad("終了日は開始日より後にしてください。");
         if(r.name().equals("academic-terms")&&day(v,"startsOn").isAfter(day(v,"endsOn")))throw ApiException.bad("学期の日付を確認してください。");
@@ -136,7 +140,8 @@ public class ManagementService {
         Map<String,Object> course=Rows.one(jdbc,"SELECT c.*,t.starts_on,t.ends_on FROM courses c JOIN academic_terms t ON t.term_id=c.term_id WHERE course_id=?",number(v,"courseId"));
         if(date.isBefore(day(course,"startsOn"))||date.isAfter(day(course,"endsOn")))throw ApiException.bad("実施日は学期の範囲内にしてください。");
         if(v.get("timetableId")!=null&&!Objects.equals(jdbc.queryForObject("SELECT course_id FROM timetables WHERE timetable_id=?",Long.class,number(v,"timetableId")),number(v,"courseId")))throw ApiException.bad("時間割と開講授業が一致しません。");
-        if(v.get("classroomId")==null){v.put("seatLayoutVersion",null);}else{
+        if(v.get("classroomId")!=null&&!Boolean.TRUE.equals(jdbc.queryForObject("SELECT uses_seats FROM classrooms WHERE classroom_id=?",Boolean.class,number(v,"classroomId"))))v.put("seatLayoutVersion",null);
+        else if(v.get("classroomId")==null){v.put("seatLayoutVersion",null);}else{
             if(v.get("seatLayoutVersion")==null)throw ApiException.bad("教室の配置版を指定してください。");
             if(!Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM seats WHERE classroom_id=? AND layout_version=?)",Boolean.class,number(v,"classroomId"),number(v,"seatLayoutVersion"))))throw ApiException.bad("この教室の配置版がありません。座席管理で先に作成してください。");
         }
@@ -150,11 +155,53 @@ public class ManagementService {
             if(jdbc.queryForObject("SELECT count(*) FROM lessons WHERE makeup_for_lesson_id=? AND lesson_id<>?",Integer.class,number(v,"makeupForLessonId"),id)>0)throw ApiException.conflict("MAKEUP_DUPLICATE","この休講には既に補講があります。");
         }
         if(old!=null&&(number(old,"courseId")!=number(v,"courseId") || !date.equals(day(old,"lessonDate")) || !Objects.equals(old.get("classroomId"),Objects.toString(v.get("classroomId"),null))||!Objects.toString(old.get("seatLayoutVersion"),"").equals(Objects.toString(v.get("seatLayoutVersion"),"")))&&jdbc.queryForObject("SELECT count(*) FROM seat_assignments WHERE lesson_id=?",Integer.class,id)>0)throw ApiException.conflict("SEATS_ASSIGNED","先にこの授業の座席割当を空にしてから授業・日付・教室・配置版を変更してください。");
+        checkSchedule(v, id, start, end);
     }
+
+    // Take the same transaction lock before locking individual lesson or roster rows.
+    void lockSchedule() {
+        jdbc.execute("SELECT pg_advisory_xact_lock(19671209)");
+    }
+
+    private void checkSchedule(Map<String,Object> lesson, long id, OffsetDateTime start, OffsetDateTime end) {
+        long course = number(lesson,"courseId");
+        LocalDate date = day(lesson,"lessonDate");
+        Long room = lesson.get("classroomId") == null ? null : number(lesson,"classroomId");
+        String conflict = jdbc.queryForObject("""
+            WITH busy AS (
+                SELECT lesson_id, course_id, teacher_id, classroom_id, lesson_date FROM lessons
+                WHERE lesson_id <> ? AND execution_status <> 'CANCELLED' AND starts_at < ? AND ends_at > ?
+            )
+            SELECT CASE
+                WHEN EXISTS (SELECT FROM lessons WHERE lesson_id <> ? AND course_id = ? AND starts_at = ?)
+                    THEN '同じ授業がこの開始時刻に登録済みです。'
+                WHEN ? = 'CANCELLED' THEN NULL
+                WHEN EXISTS (SELECT FROM busy WHERE teacher_id = ?) THEN '担当教員の予定が重なっています。'
+                WHEN EXISTS (SELECT FROM busy WHERE classroom_id = ?) THEN '教室が使用中です。'
+                WHEN EXISTS (
+                    SELECT FROM busy JOIN course_students other ON other.course_id = busy.course_id
+                    JOIN course_students mine ON mine.student_id = other.student_id
+                    WHERE mine.course_id = ? AND mine.valid_from <= ? AND (mine.valid_until IS NULL OR mine.valid_until > ?)
+                    AND other.valid_from <= busy.lesson_date AND (other.valid_until IS NULL OR other.valid_until > busy.lesson_date)
+                ) THEN '履修者の予定が重なっています。'
+            END
+            """, String.class, id,end,start,id,course,start,lesson.get("executionStatus"),
+            number(lesson,"teacherId"),room,course,date,date);
+        if (conflict != null) {
+            String time = lesson.get("periodNo") == null
+                ? start.atZoneSameInstant(ZoneId.of("Asia/Tokyo")).toLocalTime().toString()
+                : lesson.get("periodNo")+"限";
+            throw ApiException.conflict("SLOT_CONFLICT", date+" "+time+"　"+conflict);
+        }
+    }
+
     public Map<String,Object> save(CurrentUser u,String name,Long id,Map<String,Object> body){
         admin(u);Resource r=resource(name);Map<String,Object> old=null;
+        if (Set.of("lessons","course-students","courses","class-memberships","classes").contains(name)) lockSchedule();
         if(id!=null){jdbc.queryForList("SELECT "+r.id()+" FROM "+r.table()+" WHERE "+r.id()+"=? FOR UPDATE",id).stream().findFirst().orElseThrow(ApiException::missing);old=get(u,name,id);if(!Objects.equals(body.get("etag"),old.get("etag")))throw ApiException.conflict("STALE_VERSION","他の操作で更新されています。再取得してください。");}
         Map<String,Object> changed=parse(r,body,id==null);if(changed.isEmpty())throw ApiException.bad("変更項目がありません。");
+        // 校舎の教室名は座席管理の建物図と対応しているため、名前を変えると図から選べなくなる。
+        if(name.equals("classrooms"))checkClassroom(old,changed);
         Map<String,Object> v=new LinkedHashMap<>();if(old!=null)v.putAll(old);v.putAll(changed);validate(r,v,id==null?0:id,old);
         if(name.equals("students")||name.equals("teachers")){
             boolean teacher=name.equals("teachers");long user;
@@ -169,10 +216,32 @@ public class ManagementService {
             if(name.equals("lessons")){db.put("late_after_at",v.get("startsAt"));if(id==null)db.put("attendance_state","NOT_STARTED");}
             if(id==null){String columns=String.join(",",db.keySet());String marks=String.join(",",Collections.nCopies(db.size(),"?"));id=jdbc.queryForObject("INSERT INTO "+r.table()+"("+columns+") VALUES ("+marks+") RETURNING "+r.id(),Long.class,db.values().toArray());}
             else {if(name.equals("periods"))db.remove("period_no");List<Object> args=new ArrayList<>(db.values());args.add(id);jdbc.update("UPDATE "+r.table()+" SET "+db.keySet().stream().map(k->k+"=?").collect(Collectors.joining(","))+" WHERE "+r.id()+"=?",args.toArray());}
-        }return get(u,name,id);
+        }
+        jdbc.update("INSERT INTO admin_activity(actor_id,resource_label,target_id,operation) VALUES(?,?,?,?)",
+            u.id(),r.label(),id,old==null?"登録":name.equals("lessons") && number(old,"teacherId")!=number(v,"teacherId")?"担当変更":"更新");
+        return get(u,name,id);
+    }
+    /** 本館・別館の教室は固定。名前の変更・同じ形式の名前での新規登録・座席なしへの変更はできない。 */
+    private void checkClassroom(Map<String,Object> old,Map<String,Object> changed){
+        boolean fixed=old!=null&&FIXED_ROOM.matcher(String.valueOf(old.get("classroomName"))).matches();
+        Object newName=changed.get("classroomName");
+        if(fixed&&newName!=null&&!newName.equals(old.get("classroomName")))throw ApiException.bad("本館・別館の教室名は変更できません。");
+        if(!fixed&&newName!=null&&FIXED_ROOM.matcher(newName.toString()).matches())throw ApiException.bad("本館・別館の教室は登録済みです。建物図から選んでください。");
+        if(fixed&&Boolean.FALSE.equals(changed.get("usesSeats")))throw ApiException.bad("本館・別館の教室は座席を使います。");
+    }
+    /** イレギュラーな教室だけ削除できる。授業や時間割で使った教室は記録を残すため削除せず、無効にする。 */
+    public void deleteClassroom(CurrentUser u,long id){
+        admin(u);
+        String roomName=jdbc.queryForList("SELECT classroom_name FROM classrooms WHERE classroom_id=? FOR UPDATE",String.class,id).stream().findFirst().orElseThrow(ApiException::missing);
+        if(FIXED_ROOM.matcher(roomName).matches())throw ApiException.bad("本館・別館の教室は削除できません。使わない場合は無効にしてください。");
+        if(Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM lessons WHERE classroom_id=?) OR EXISTS(SELECT 1 FROM timetables WHERE classroom_id=?)",Boolean.class,id,id)))
+            throw ApiException.conflict("CLASSROOM_IN_USE","この教室を使う授業または時間割があるため削除できません。使わなくなった場合は無効にしてください。");
+        jdbc.update("DELETE FROM seats WHERE classroom_id=?",id);
+        jdbc.update("DELETE FROM classrooms WHERE classroom_id=?",id);
     }
     public Map<String,Object> fromClass(CurrentUser u,Map<String,Object> body){
         admin(u);Input.fields(body,"courseId","classId","validFrom","validUntil","reason");
+        lockSchedule();
         long course=Input.id(body.get("courseId")),clazz=Input.id(body.get("classId"));LocalDate from=Input.day(Input.text(body,"validFrom",20,true));String untilText=Input.text(body,"validUntil",20,false);LocalDate until=untilText==null?null:Input.day(untilText);String reason=Input.text(body,"reason",2000,true);
         if(until!=null&&!from.isBefore(until))throw ApiException.bad("対象期間を確認してください。");
         Rows.one(jdbc,"SELECT course_id FROM courses WHERE course_id=? FOR UPDATE",course);

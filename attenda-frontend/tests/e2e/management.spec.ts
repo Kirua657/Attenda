@@ -75,8 +75,8 @@ test("管理から授業と座席を準備し、学生の履歴・集計と教�
     await admin.goto("/admin/seats");await admin.getByLabel("授業日",{exact:true}).fill(String(f.lesson.lessonDate));
     await admin.getByLabel("授業を検索").fill(String(f.course.courseCode));
     await admin.locator(`[data-lesson="${f.lesson.id}"]`).click();
-    await admin.getByRole("combobox", { name: "当日の教室", exact: true }).selectOption(f.room.id);
-    await admin.getByRole("combobox", { name: "使う座席配置", exact: true }).selectOption({ label: "1行×2列・2席（配置1）" });
+    await admin.getByRole("group", { name: "当日の教室" }).getByRole("button", { name: String(f.room.classroomName), exact: true }).click();
+    await admin.getByRole("combobox", { name: "使う座席配置", exact: true }).selectOption({ label: "1行×2列・2席（配置1）・標準" });
     await admin.getByRole("button", { name: "教室と配置を保存" }).click();
     await expect(admin.getByRole("status")).toContainText("教室と座席配置を保存しました");
     const seats = await call<SeatView>(admin.request, "GET", `/api/admin/lessons/${f.lesson.id}/seats`);

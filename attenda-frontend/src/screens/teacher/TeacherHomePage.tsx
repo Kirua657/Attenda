@@ -23,7 +23,9 @@ export default function TeacherHomePage() {
     teacherApi.lessons(date, ctrl.signal).then(r => { setItems(r.items); setError(""); }).catch(e => { if (!ctrl.signal.aborted) setError(errorMessage(e)); }).finally(() => { if (!ctrl.signal.aborted) setLoading(false); });
     return () => ctrl.abort();
   }, [date, version]);
-  const shown = items.filter(item => !course || item.courseId === course);
+  const current = (item:Lesson) => item.executionStatus !== "CANCELLED" && Date.parse(item.startsAt)<=now && now<Date.parse(item.endsAt);
+  const shown = items.filter(item => !course || item.courseId === course)
+    .sort((a,b)=>Number(current(b))-Number(current(a)));
   const openCount = items.filter(item => item.attendanceState === "OPEN").length;
   const waitingCount = items.filter(item => item.attendanceState === "CLOSED").length;
   const counts = [["担当授業", items.length], ["受付中", openCount], ["確定待ち", waitingCount]] as const;
@@ -60,7 +62,7 @@ export default function TeacherHomePage() {
             </div>
             {shown.map(item => <article className={styles.scheduleRow} key={item.lessonId} aria-labelledby={`lesson-${item.lessonId}`}>
               <div className={styles.lessonTime}>{item.periodNo ? `${item.periodNo}時限` : "臨時授業"} <span>{lessonTime.format(new Date(item.startsAt))}〜{lessonTime.format(new Date(item.endsAt))}</span></div>
-              <h3 id={`lesson-${item.lessonId}`}>{item.subjectName}</h3>
+              <h3 id={`lesson-${item.lessonId}`}>{current(item)&&<span className="badge">授業中</span>} {item.subjectName}</h3>
               <span className="muted">{item.className}</span>
               <div>{item.executionStatus === "CANCELLED" ? <span className="badge">休講</span> : <StateBadge value={item.attendanceState} />}</div>
               <Link className={`button ${item.attendanceState === "OPEN" ? "" : "secondary"}`} href={`/teacher/lessons/${item.lessonId}`}>

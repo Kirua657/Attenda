@@ -16,5 +16,6 @@ public class ManagementController {
     @GetMapping("/{resource}/{id}") Object get(Authentication a,@PathVariable String resource,@PathVariable long id){return service.get(auth.current(a),resource,id);}
     @PostMapping("/{resource}") @ResponseStatus(HttpStatus.CREATED) Object create(Authentication a,@PathVariable String resource,@RequestBody Map<String,Object> body){return service.save(auth.current(a),resource,null,body);}
     @PatchMapping("/{resource}/{id}") Object update(Authentication a,@PathVariable String resource,@PathVariable long id,@RequestBody Map<String,Object> body){return service.save(auth.current(a),resource,id,body);}
+    @DeleteMapping("/classrooms/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) void deleteClassroom(Authentication a,@PathVariable long id){service.deleteClassroom(auth.current(a),id);}
     @PostMapping("/course-students/from-class") Object fromClass(Authentication a,@RequestBody Map<String,Object> body){return service.fromClass(auth.current(a),body);}
 }

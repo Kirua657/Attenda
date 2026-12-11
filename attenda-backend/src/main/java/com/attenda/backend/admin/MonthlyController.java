@@ -46,7 +46,7 @@ public class MonthlyController {
     public Object classes(Authentication a) {
         admin(a);
         return Rows.query(db,"""
-            SELECT class_id, class_name, grade, academic_year FROM classes WHERE is_active
+            SELECT class_id, class_name, grade, academic_year,department_name,major_name FROM classes WHERE is_active
             ORDER BY academic_year DESC, class_name
             """);
     }
@@ -65,7 +65,7 @@ public class MonthlyController {
     private static final String LESSONS = """
         SELECT l.lesson_id,l.lesson_date AS date,l.period_no AS period,s.subject_name,u.display_name AS teacher,
           r.classroom_name AS room,l.delivery_mode='ONLINE' AS online,l.execution_status='CANCELLED' AS cancelled,
-          l.is_makeup,l.course_id,to_char(l.starts_at AT TIME ZONE 'Asia/Tokyo','HH24:MI') AS start,
+          l.is_makeup,l.course_id,l.teacher_id,l.classroom_id AS room_id,l.attendance_state,to_char(l.starts_at AT TIME ZONE 'Asia/Tokyo','HH24:MI') AS start,
           to_char(l.ends_at AT TIME ZONE 'Asia/Tokyo','HH24:MI') AS finish
         FROM lessons l JOIN courses c USING(course_id) JOIN subjects s USING(subject_id)
         JOIN teachers t ON t.teacher_id=l.teacher_id JOIN users u ON u.user_id=t.user_id
@@ -90,7 +90,7 @@ public class MonthlyController {
     public Map<String,Object> month(Authentication a,@PathVariable long id,@PathVariable String month) {
         admin(a);
         LocalDate from=first(month), until=from.plusMonths(1);
-        var group=Rows.one(db,"SELECT class_name FROM classes WHERE class_id=? AND is_active",id);
+        var group=Rows.one(db,"SELECT class_name,department_name,grade,academic_year FROM classes WHERE class_id=? AND is_active",id);
         var courses=Rows.query(db,"""
             SELECT c.course_id,c.course_code,c.teacher_id,s.subject_name,st.type_name,
               c.required_numerator,c.required_denominator,term.starts_on,term.ends_on,
@@ -102,18 +102,25 @@ public class MonthlyController {
                 GROUP BY l.classroom_id ORDER BY count(*) DESC,l.classroom_id LIMIT 1) AS room_id
             FROM courses c JOIN academic_terms term USING(term_id) JOIN subjects s USING(subject_id)
             JOIN subject_types st USING(subject_type_id)
-            WHERE c.class_id=? AND c.is_active AND s.is_active AND term.starts_on<? AND term.ends_on>=?
+            WHERE EXISTS (SELECT FROM course_class_periods g WHERE g.course_id=c.course_id AND g.class_id=?
+                AND g.active_days && daterange(?,?,'[)'))
+              AND c.is_active AND s.is_active AND term.starts_on<? AND term.ends_on>=?
             ORDER BY uses DESC,s.subject_name,c.course_code
-            """,until,from,until,id,until,from);
-        return Map.of("name",group.get("className"),"courses",courses,"periods",periods(),
-            "draft",read(id,from),"lessons",Rows.query(db,LESSONS+" AND c.class_id=? ORDER BY l.starts_at,l.lesson_id",from,until,id),
+            """,until,from,until,id,from,until,until,from);
+        return Map.of("name",group.get("className"),"group",group,"courses",courses,"periods",periods(),
+            "draft",read(id,from),"lessons",Rows.query(db,LESSONS+"""
+                AND EXISTS (SELECT FROM course_class_periods g WHERE g.course_id=c.course_id
+                  AND g.class_id=? AND g.active_days @> l.lesson_date) ORDER BY l.starts_at,l.lesson_id
+                """,from,until,id),
+            "events",Rows.query(db,"SELECT event_name,starts_on,ends_on,no_classes FROM calendar_events WHERE (class_id IS NULL OR class_id=?) AND starts_on<? AND ends_on>=? ORDER BY starts_on,event_id",id,until,from),
             "teachers",Rows.query(db,"SELECT teacher_id,display_name AS name FROM teachers JOIN users USING(user_id) WHERE teachers.is_active AND users.is_active ORDER BY display_name"),
             "rooms",Rows.query(db,"SELECT classroom_id AS room_id,classroom_name AS name FROM classrooms WHERE is_active ORDER BY classroom_name"),
             "defaults",Rows.query(db,"""
                 SELECT tt.course_id,tt.day_of_week,tt.period_no,tt.classroom_id AS room_id
                 FROM timetables tt JOIN courses c USING(course_id) JOIN classrooms r USING(classroom_id)
-                WHERE c.class_id=? AND tt.is_active AND r.is_active
-                """,id));
+                WHERE EXISTS (SELECT FROM course_class_periods g WHERE g.course_id=c.course_id
+                  AND g.class_id=? AND g.active_days && daterange(?,?,'[)')) AND tt.is_active AND r.is_active
+                """,id,from,until));
     }
 
     private void lock(long id,LocalDate from,int revision,CurrentUser user) {
@@ -142,11 +149,13 @@ public class MonthlyController {
             if (s.online() && s.roomId()!=null) throw ApiException.bad("Web授業では教室を空にしてください。");
             if (!Boolean.TRUE.equals(db.queryForObject("""
                 SELECT EXISTS(SELECT FROM courses c JOIN subjects sub USING(subject_id)
-                 JOIN academic_terms t USING(term_id) WHERE c.class_id=? AND c.course_id=? AND c.is_active AND sub.is_active
+                 JOIN academic_terms t USING(term_id) WHERE EXISTS (SELECT FROM course_class_periods g
+                   WHERE g.course_id=c.course_id AND g.class_id=? AND g.active_days @> ?::date)
+                 AND c.course_id=? AND c.is_active AND sub.is_active
                  AND ? BETWEEN t.starts_on AND t.ends_on)
                  AND EXISTS(SELECT FROM teachers JOIN users USING(user_id) WHERE teacher_id=? AND teachers.is_active AND users.is_active)
                  AND (?::bigint IS NULL OR EXISTS(SELECT FROM classrooms WHERE classroom_id=? AND is_active))
-                """,Boolean.class,id,Input.id(s.courseId()),s.date(),Input.id(s.teacherId()),
+                """,Boolean.class,id,s.date(),Input.id(s.courseId()),s.date(),Input.id(s.teacherId()),
                 s.roomId()==null?null:Input.id(s.roomId()),s.roomId()==null?null:Input.id(s.roomId()))))
                 throw ApiException.bad(s.date()+" "+s.period()+"限の学期・クラス・担当・教室を確認してください。");
         }
@@ -168,13 +177,10 @@ public class MonthlyController {
     public Object publish(Authentication a,@PathVariable long id,@PathVariable String month,@RequestParam int revision) {
         var user=admin(a);
         var from=first(month);
+        management.lockSchedule();
         lock(id,from,revision,user);
         var slots=read(id,from).slots();
         if(slots.isEmpty()) throw ApiException.bad("公開する下書きがありません。");
-        // Serialize competing monthly publications, including across different classes.
-        db.execute("SELECT pg_advisory_xact_lock(19671209)");
-        db.execute("LOCK TABLE lessons IN SHARE ROW EXCLUSIVE MODE");
-        db.execute("LOCK TABLE course_students IN SHARE MODE");
         validate(id,from,slots);
         var times=periods();
         for(var s:slots) {
@@ -191,20 +197,11 @@ public class MonthlyController {
         String label=s.date()+" "+s.period()+"限　";
         var course=Input.id(s.courseId());
         Long room=s.roomId()==null?null:Input.id(s.roomId());
-        String issue=db.queryForObject("""
-            WITH roster AS (SELECT student_id FROM course_students WHERE course_id=? AND valid_from<=?
-                AND (valid_until IS NULL OR valid_until>?)),
-            busy AS (SELECT * FROM lessons WHERE execution_status<>'CANCELLED' AND starts_at<? AND ends_at>?)
-            SELECT CASE
-             WHEN NOT EXISTS(SELECT FROM roster) THEN '履修者がいません。先に授業に学生を追加してください。'
-             WHEN EXISTS(SELECT FROM busy WHERE teacher_id=?) THEN '担当教員の予定が重なっています。'
-             WHEN EXISTS(SELECT FROM busy WHERE classroom_id=?) THEN '教室が使用中です。'
-             WHEN EXISTS(SELECT FROM busy JOIN course_students cs USING(course_id) JOIN roster USING(student_id)
-                 WHERE cs.valid_from<=? AND (cs.valid_until IS NULL OR cs.valid_until>?)) THEN '履修者の予定が重なっています。'
-             WHEN EXISTS(SELECT FROM lessons WHERE course_id=? AND starts_at=?) THEN '同時刻の授業が登録済みです。'
-            END
-            """,String.class,course,s.date(),s.date(),end,start,Input.id(s.teacherId()),room,s.date(),s.date(),course,start);
-        if(issue!=null) throw ApiException.conflict("SLOT_CONFLICT",label+issue);
+        boolean hasStudents = Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (SELECT FROM course_students WHERE course_id=? AND valid_from<=?
+                AND (valid_until IS NULL OR valid_until>?))
+            """,Boolean.class,course,s.date(),s.date()));
+        if (!hasStudents) throw ApiException.conflict("SLOT_CONFLICT",label+"履修者がいません。先に授業に学生を追加してください。");
         var data=new HashMap<String,Object>();
         data.put("lessonDate",s.date().toString());
         data.put("periodNo",Integer.toString(s.period()));
@@ -221,7 +218,10 @@ public class MonthlyController {
         data.put("planTreatment","COUNT");
         data.put("isMakeup",false);
         try { management.save(user,"lessons",null,data); }
-        catch(ApiException e){ throw new ApiException(e.status,e.code,label+e.getMessage()); }
+        catch(ApiException e){
+            if ("SLOT_CONFLICT".equals(e.code)) throw e;
+            throw new ApiException(e.status,e.code,label+e.getMessage());
+        }
     }
 
     @GetMapping("/api/admin/monthly/{id}/{month}/excel")

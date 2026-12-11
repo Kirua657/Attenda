@@ -66,10 +66,10 @@ public class ReportingService {
         long total=jdbc.queryForObject("SELECT count(*) "+base+where,Long.class,args.toArray());args.add(pageSize);args.add(((long)page-1)*pageSize);
         String projection="SELECT l.lesson_id,l.course_id,l.lesson_date,l.period_no,l.starts_at,l.ends_at,l.attendance_base_at,l.attendance_state,l.execution_status,c.course_code,sub.subject_name,a.attendance_id,a.status_code,COALESCE(a.is_late,false) is_late,COALESCE(a.is_early_leave,false) is_early_leave,a.registered_at,a.left_at,a.remarks,a.version"+(own?"":",s.student_id,s.student_no,u.display_name");
         if (own) {
-            projection += ",last_request.state request_state,last_request.response request_response,last_request.reason request_reason";
+            projection += ",last_request.state request_state,last_request.response request_response,last_request.reason request_reason,last_request.request_kind";
             base += """
                 LEFT JOIN LATERAL (
-                    SELECT state,response,reason FROM correction_requests
+                    SELECT state,response,reason,request_kind FROM correction_requests
                     WHERE attendance_id=a.attendance_id ORDER BY request_id DESC LIMIT 1
                 ) last_request ON true
                 """;

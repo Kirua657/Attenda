@@ -1,6 +1,6 @@
 # Attenda バックエンド
 
-Java 21 / Spring Boot 4.1.1 / PostgreSQL 17の出席管理APIです。認証と、受付開始から出席登録・終了・確定・理由付き訂正までを実装しています。画面は同じリポジトリの [attenda-frontend](../attenda-frontend/) にあります。
+Java 25 / Spring Boot 4.1.1 / PostgreSQL 17の出席管理APIです。認証と、受付開始から出席登録・終了・確定・理由付き訂正までを実装しています。画面は同じリポジトリの [attenda-frontend](../attenda-frontend/) にあります。
 
 ## 1 開発用DBを作る
 

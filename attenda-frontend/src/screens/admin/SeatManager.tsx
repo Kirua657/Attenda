@@ -6,6 +6,7 @@ import { api, errorMessage } from "@/lib/api";
 import { allRows } from "@/lib/admin-api";
 import type { AdminRow, SeatView } from "@/types/reporting";
 import SeatEditor, { type Arrangement } from "./SeatEditor";
+import RoomPicker from "./RoomPicker";
 import { today } from "@/lib/date";
 import { stateLabels } from "@/components/common/StatusBadge";
 import type { AttendanceState } from "@/types/attendance";
@@ -14,6 +15,7 @@ import styles from "./AdminManager.module.css";
 
 type Layout = {
   layoutVersion: number;
+  isCurrent?: boolean;
   rowCount?: number;
   columnCount?: number;
   seatCount: number;
@@ -47,7 +49,9 @@ function Assignment({ lessonId, rooms, layoutRevision, back }: {
   const [record, setRecord] = useState<AdminRow | null>(null);
   const [room, setRoom] = useState("");
   const [version, setVersion] = useState("");
-  const [layouts, setLayouts] = useState<{ room: string; revision: number; items: Layout[]; error?: string } | null>(null);
+  const [layouts, setLayouts] = useState<{ room: string; revision: string; items: Layout[]; error?: string } | null>(null);
+  const [layoutBump, setLayoutBump] = useState(0);
+  const [size, setSize] = useState({ rows: 5, columns: 6 });
   const [draft,setDraft]=useState<Arrangement>({assigned:{},excluded:[]});
   const values=draft.assigned;
   const [reset,setReset]=useState(0);
@@ -55,6 +59,29 @@ function Assignment({ lessonId, rooms, layoutRevision, back }: {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const [sources,setSources]=useState<{lessonId:string;lessonDate:string;periodNo:number|null;subjectName:string;courseCode:string}[]>();
+  const [source,setSource]=useState("");
+
+  async function findSources(){
+    setBusy(true);setError("");
+    try{setSources(await api<NonNullable<typeof sources>>(paths.record+"/seat-sources"));setSource("")}
+    catch(e){setError(errorMessage(e))}
+    finally{setBusy(false)}
+  }
+  async function copySeats(){
+    if(!source||!data||!editable||layoutDirty)return;
+    setBusy(true);setError("");
+    try{
+      const from=await api<SeatView>("/api/admin/lessons/"+source+"/seats");
+      const eligible=new Set(students.map(student=>student.studentId));
+      const usable=new Set(seats.filter(s=>s.isActive||s.excluded).map(s=>s.seatId));
+      const assigned=Object.fromEntries(from.seats.flatMap(s=>s.studentId&&eligible.has(s.studentId)&&usable.has(s.seatId)?[[s.studentId,s.seatId]]:[]));
+      const excluded=from.seats.filter(s=>s.excluded&&usable.has(s.seatId)).map(s=>s.seatId);
+      setDraft({assigned,excluded});setReset(v=>v+1);setSources(undefined);
+      setNotice(Object.keys(assigned).length+"人の割当と不使用席"+excluded.length+"席をコピーしました。配置を確認して保存してください。");
+    }catch(e){setError(errorMessage(e))}
+    finally{setBusy(false)}
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,24 +100,31 @@ function Assignment({ lessonId, rooms, layoutRevision, back }: {
     return () => controller.abort();
   }, [paths.record, paths.seats, reload]);
 
+  const layoutKey = `${layoutRevision}:${layoutBump}`;
   useEffect(() => {
     if (!room) return;
     const controller = new AbortController();
     api<{ items: Layout[] }>(`/api/admin/classrooms/${room}/layouts`, { signal: controller.signal })
-      .then(response => setLayouts({ room, revision: layoutRevision, items: response.items }))
+      .then(response => setLayouts({ room, revision: layoutKey, items: response.items }))
       .catch(err => {
-        if (!controller.signal.aborted) setLayouts({ room, revision: layoutRevision, items: [], error: errorMessage(err) });
+        if (!controller.signal.aborted) setLayouts({ room, revision: layoutKey, items: [], error: errorMessage(err) });
       });
     return () => controller.abort();
-  }, [room, layoutRevision]);
+  }, [room, layoutKey]);
 
-  const currentLayouts = layouts?.room === room && layouts.revision === layoutRevision ? layouts : null;
+  const currentLayouts = layouts?.room === room && layouts.revision === layoutKey ? layouts : null;
+  // 学校外などの座席を使わない教室では、配置を選ばずに授業へ設定する
+  const noSeats = rooms.find(item => item.id === room)?.usesSeats === false;
+  // 教室を選び直したときは、その教室の標準の配置を自動で使う
+  const savedVersion = room && room === String(record?.classroomId ?? "") ? String(record?.seatLayoutVersion ?? "") : "";
+  const standard = currentLayouts?.items.find(layout => layout.isCurrent) ?? currentLayouts?.items[0];
+  const chosenVersion = noSeats ? "" : version || savedVersion || String(standard?.layoutVersion ?? "");
   const editable = data?.lesson.attendanceState === "NOT_STARTED";
   const saved = data ? storedAssignments(data) : {};
   const hasSavedSeats = Object.keys(saved).length > 0;
   const assignmentDirty = (data?.seats.some(s=>!!s.excluded!==draft.excluded.includes(s.seatId))??false) || [...new Set([...Object.keys(saved), ...Object.keys(values)])]
     .some(id => (values[id] || "") !== (saved[id] || ""));
-  const layoutDirty = room !== String(record?.classroomId ?? "") || version !== String(record?.seatLayoutVersion ?? "");
+  const layoutDirty = room !== String(record?.classroomId ?? "") || chosenVersion !== String(record?.seatLayoutVersion ?? "");
 
   const dirty=!!record&&(assignmentDirty||layoutDirty);
   useEffect(()=>{
@@ -106,18 +140,37 @@ function Assignment({ lessonId, rooms, layoutRevision, back }: {
 
   async function saveLayout(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!record || !editable || hasSavedSeats || assignmentDirty || busy || !version) return;
+    if (!record || !editable || hasSavedSeats || assignmentDirty || busy || (!noSeats && !chosenVersion)) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
       const updated = await api<AdminRow>(paths.record, {
-        method: "PATCH", body: { etag: record.etag, classroomId: room, seatLayoutVersion: Number(version) },
+        method: "PATCH", body: { etag: record.etag, classroomId: room, seatLayoutVersion: noSeats ? null : Number(chosenVersion) },
       });
       setRecord(updated);
       setNotice("教室と座席配置を保存しました。");
       setData(null);
       setReload(value => value + 1);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createLayout() {
+    if (!room || !editable || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const layout = await api<Layout>(`/api/admin/classrooms/${room}/layouts`, {
+        method: "POST", body: { rows: size.rows, columns: size.columns },
+      });
+      setVersion(String(layout.layoutVersion));
+      setLayoutBump(value => value + 1);
+      setNotice(`${layoutLabel(layout)}を作成しました。「教室と配置を保存」で授業に設定します。`);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -168,32 +221,42 @@ function Assignment({ lessonId, rooms, layoutRevision, back }: {
         {!editable ? <p className="notice">受付を開始した授業です。{data.classroomName ?? "教室未設定"}の座席情報を確認できます。</p> :
           <form onSubmit={saveLayout}>
             <div className="form-grid">
-              <label>当日の教室
-                <select value={room} disabled={busy || hasSavedSeats || assignmentDirty} required onChange={event => {
-                  setRoom(event.target.value);
-                  setVersion("");
-                }}>
-                  <option value="">教室を選択</option>
-                  {rooms.filter(item => item.isActive || item.id === record.classroomId).map(item =>
-                    <option key={item.id} value={item.id}>{item.label}</option>)}
-                </select>
-              </label>
-              <label>使う座席配置
-                <select value={version} disabled={busy || !currentLayouts?.items.length || hasSavedSeats || assignmentDirty}
+              <fieldset className={css.roomField}>
+                <legend>当日の教室</legend>
+                <RoomPicker rooms={rooms} value={room} currentId={String(record.classroomId ?? "")}
+                  disabled={busy || hasSavedSeats || assignmentDirty} onChange={id => {
+                    if (id === room) return;
+                    setRoom(id);
+                    setVersion("");
+                  }} />
+              </fieldset>
+              {!noSeats && <label>使う座席配置
+                <select value={chosenVersion} disabled={busy || !currentLayouts?.items.length || hasSavedSeats || assignmentDirty}
                   required onChange={event => setVersion(event.target.value)}>
                   <option value="">{room && !currentLayouts ? "配置を読み込んでいます…" : "配置を選択"}</option>
                   {currentLayouts?.items.map(layout =>
-                    <option key={layout.layoutVersion} value={layout.layoutVersion}>{layoutLabel(layout)}</option>)}
+                    <option key={layout.layoutVersion} value={layout.layoutVersion}>{layoutLabel(layout)}{layout.isCurrent ? "・標準" : ""}</option>)}
                 </select>
-              </label>
+              </label>}
             </div>
             {currentLayouts?.error && <p className="error" role="alert">{currentLayouts.error}</p>}
-            {currentLayouts && !currentLayouts.error && currentLayouts.items.length === 0 &&
-              <p className="muted">この教室の配置がありません。下の「教室の座席配置を設定する」から作成できます。</p>}
+            {noSeats && <p className="muted">この教室は座席を使いません。教室を保存すれば、座席を割り当てずに授業を始められます。</p>}
+            {!noSeats && currentLayouts && !currentLayouts.error && currentLayouts.items.length === 0 &&
+              <div className={css.newLayout}>
+                <p className="muted">この教室にはまだ座席配置がありません。行数と列数を決めて作成してください。</p>
+                <div className={css.row}>
+                  <label>行数<input type="number" min={1} max={30} value={size.rows} disabled={busy}
+                    onChange={e => setSize({ ...size, rows: Number(e.target.value) })} /></label>
+                  <label>列数<input type="number" min={1} max={30} value={size.columns} disabled={busy}
+                    onChange={e => setSize({ ...size, columns: Number(e.target.value) })} /></label>
+                  <button type="button" className="secondary" disabled={busy || !(size.rows >= 1 && size.rows <= 30 && size.columns >= 1 && size.columns <= 30)}
+                    onClick={() => void createLayout()}>この教室の座席配置を作成</button>
+                </div>
+              </div>}
             {hasSavedSeats && <p className="muted">教室や配置を変更するには、今の割当を解除して保存してください。</p>}
             {!hasSavedSeats && assignmentDirty && <p className="muted">入力中の割当を保存するか、選択を元に戻すと配置を変更できます。</p>}
             <button disabled={busy || hasSavedSeats || assignmentDirty || !layoutDirty ||
-              !currentLayouts?.items.some(layout => String(layout.layoutVersion) === version)}>教室と配置を保存</button>
+              (!noSeats && !currentLayouts?.items.some(layout => String(layout.layoutVersion) === chosenVersion))}>教室と配置を保存</button>
           </form>}
       </details>
       <section className={css.assign}>
@@ -206,11 +269,18 @@ function Assignment({ lessonId, rooms, layoutRevision, back }: {
             setDraft({...draft,assigned:next});
           }}>対象外の割当だけを解除</button>
         </div>}
-        {seats.length === 0 || layoutDirty ? <p className="muted">教室と配置を保存すると、ここで座席を選べます。</p> :
+        {data.usesSeats === false && !layoutDirty ? <p className="muted">この授業の教室（{data.classroomName}）は座席を使わないため、座席の割当は不要です。</p> :
+          seats.length === 0 || layoutDirty ? <p className="muted">教室と配置を保存すると、ここで座席を選べます。</p> :
           students.length === 0 && !hasSavedSeats ? <p className="muted">この授業の対象学生がいません。<Link href="/admin/course-students">授業に学生を追加</Link></p> :
             <>
               <SeatEditor key={data.revision+":"+reset} value={draft} seats={seats} students={students}
                 editable={editable} busy={busy} change={next=>{setDraft(next);setNotice("")}}/>
+              {editable&&<details><summary>別の授業の配置を使う</summary>
+                <button disabled={busy||layoutDirty} className="secondary" onClick={findSources}>同じ教室・配置版から探す</button>
+                {sources&&(sources.length?<><label>コピー元の授業<select disabled={busy} value={source} onChange={e=>setSource(e.target.value)}>
+                  <option value="">授業を選択</option>{sources.map(s=><option key={s.lessonId} value={s.lessonId}>{s.lessonDate}　{s.periodNo?s.periodNo+"限":"臨時"}　{s.subjectName}（{s.courseCode}）</option>)}
+                </select></label><button disabled={!source||busy} onClick={copySeats}>編集中の配置にコピー</button></>:<p>コピーできる保存済みの配置がありません。</p>)}
+              </details>}
               {editable && <div className={css.save}>
                 <button disabled={busy || !assignmentDirty || outdated.length > 0} onClick={() => void saveAssignments()}>
                   {clearing ? "全員の割当解除を保存" : "当日の座席割当を保存"}
@@ -318,11 +388,11 @@ export default function SeatManager() {
     <details className="panel">
       <summary>教室の座席配置を設定する</summary>
       {notice && <p className="notice" role="status">{notice}</p>}
-      <p><Link href="/admin/classrooms">教室を登録する</Link></p>
+      <p className="muted">本館・別館の教室には標準の配置（6行×8列）が入っています。例外の並び方を使うときに、新しい配置版を作成します。標準の切り替えは<Link href="/admin/classrooms">教室管理</Link>で行えます。</p>
       <form onSubmit={create}>
         <div className="form-grid">
           <label>教室<select name="classroom" required><option value="">選択</option>
-            {rooms.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {rooms.filter(item => item.isActive && item.usesSeats !== false).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select></label>
           <label>行数<input type="number" name="rows" min={1} max={30} defaultValue={5} required /></label>
           <label>列数<input type="number" name="columns" min={1} max={30} defaultValue={6} required /></label>

@@ -20,7 +20,7 @@ function fieldLabel(field: AdminField) {
   return field.name === "lateConversionCount" ? "遅刻扱いから欠課1時限への換算回数" : field.label;
 }
 
-function RecordForm({ resource, row, options, onCancel, onSaved }: { resource: AdminResource; row: AdminRow | null; options: Record<string, AdminRow[]>; onCancel: () => void; onSaved: () => void }) {
+export function RecordForm({ resource, row, options, onCancel, onSaved }: { resource: AdminResource; row: AdminRow | null; options: Record<string, AdminRow[]>; onCancel: () => void; onSaved: () => void }) {
   const [values, setValues] = useState<Record<string, Value>>(() => Object.fromEntries(resource.fields.filter(f => !row || !f.createOnly).map(f => {
     let v: Value = row?.[f.name] ?? f.defaultValue ?? (f.type === "checkbox" ? false : "");
     if (f.type === "datetime-local" && v) v = localInput(new Date(String(v)), true);

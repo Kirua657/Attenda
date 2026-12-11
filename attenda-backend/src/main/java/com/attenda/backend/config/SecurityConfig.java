@@ -44,6 +44,9 @@ public class SecurityConfig {
         http.authorizeHttpRequests(auth -> auth
             .requestMatchers("/api/health", "/api/auth/csrf", "/api/auth/login").permitAll()
             .requestMatchers("/api/student/**").hasRole("STUDENT")
+            .requestMatchers("/api/teacher/lessons/*/open", "/api/teacher/lessons/*/qr/current",
+                "/api/teacher/lessons/*/close", "/api/teacher/lessons/*/finalize",
+                "/api/teacher/lessons/*/record-past").hasRole("TEACHER")
             .requestMatchers("/api/teacher/**").hasAnyRole("TEACHER", "ADMIN")
             .requestMatchers("/api/admin/**").hasRole("ADMIN")
             .anyRequest().authenticated())
