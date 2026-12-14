@@ -201,8 +201,8 @@ class AttendanceIntegrationTests {
         long clazz=jdbc.queryForObject("INSERT INTO classes(academic_year,class_name,grade,is_active) VALUES (2026,?,3,true) RETURNING class_id",Long.class,"合同"+lesson);
         String student="J"+lesson;
         var added=admin.call("POST","/api/admin/students",Map.of("studentNo",student,"displayName","合同受講生","loginId",student,
-            "password","Joint-fixture-password!","studentState","ENROLLED","isActive",true),true);
-        assertEquals(201,added.statusCode(),added.body());
+            "studentState","ENROLLED","isActive",true),true);
+        assertEquals(201,added.statusCode());
         String sid=node(added).path("id").asText();
         assertEquals(201,admin.call("POST","/api/admin/class-memberships",Map.of("classId",String.valueOf(clazz),
             "studentId",sid,"attendanceNo",1,"validFrom","2026-08-01"),true).statusCode());
