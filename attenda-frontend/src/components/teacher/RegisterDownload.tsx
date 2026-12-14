@@ -22,7 +22,7 @@ export default function RegisterDownload({ query }: { query: string }) {
     finally { setBusy(false); }
   }
   return <div className="export-tools">
-    <div><strong>検索結果を全ページ出力</strong><small>学生番号の先頭のゼロを保つにはExcelを選択してください。</small></div>
+    <div><strong>検索結果を全ページ出力</strong><small>学籍番号の先頭のゼロを保つにはExcelを選択してください。</small></div>
     <div className="actions">
       <button type="button" disabled={busy} onClick={() => void save("xlsx")}>Excel出力</button>
       <button type="button" className="secondary" disabled={busy} onClick={() => void save("csv")}>CSV出力</button>

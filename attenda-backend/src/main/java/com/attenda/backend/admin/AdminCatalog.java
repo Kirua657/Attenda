@@ -19,7 +19,7 @@ public final class AdminCatalog {
     public static final Map<String,Resource> ALL=new LinkedHashMap<>();
     private static void add(String n,String l,String t,String id,Field...fs){ALL.put(n,new Resource(n,l,t,id,List.of(fs)));}
     static {
-        add("students","学生","students","student_id",text("studentNo","学生番号",20),text("displayName","氏名",50),create("loginId","ログインID","text",50),create("password","初期パスワード","password",72),text("studentState","在籍状態",20),bool("isActive","有効"));
+        add("students","学生","students","student_id",text("studentNo","学籍番号",20),text("displayName","氏名",50),create("loginId","ログインID","text",50),text("studentState","在籍状態",20),bool("isActive","有効"));
         add("teachers","教員","teachers","teacher_id",text("teacherCode","教員コード",20),text("displayName","氏名",50),create("loginId","ログインID","text",50),create("password","初期パスワード","password",72),bool("isActive","有効"));
         add("classes","クラス","classes","class_id",num("academicYear","年度",2000,2200,2026),text("className","クラス名",20),num("grade","学年",1,10,1),note("departmentName","学科",80,false),note("majorName","専攻",80,false),bool("isActive","有効"));
         add("calendar-events","行事・休暇","calendar_events","event_id",text("eventName","行事・休暇名",100),ref("classId","対象クラス（空欄は全校）","classes",false),date("startsOn","開始日",true),date("endsOn","最終日",true),bool("noClasses","休業日（一括配置から除く）"));

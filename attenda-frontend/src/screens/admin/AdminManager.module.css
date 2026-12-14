@@ -25,3 +25,9 @@
 .seatActions { margin-top:16px; }
 @media(max-width:800px) { .fields { grid-template-columns:1fr; } }
 @media(max-width:480px) { .review > div { grid-template-columns:1fr; gap:2px; } }
+.classFilter {display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:12px}
+.classFilter span {color:#506880;font-size:14px}
+.classFilter button[aria-pressed=true] {background:#106c7d;border-color:#106c7d;color:white}
+.issued {border:2px solid #e0b24c;background:#fffaf0}
+.issued h2 {font-size:18px;margin:0 0 8px}
+.password {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:15px;letter-spacing:.04em;user-select:all}
