@@ -5,7 +5,11 @@ import { allRows } from "@/lib/admin-api";
 import type { AdminResource, AdminRow } from "@/types/reporting";
 import { RecordForm } from "./AdminManager";
 
-export default function PublishedLessonEditor({id, close, saved}: {id:string; close:()=>void; saved:()=>void}) {
+export type LessonDestination = { date: string; period: { number: number; start: string; end: string } };
+
+export default function PublishedLessonEditor({ id, destination, close, saved }: {
+  id: string; destination?: LessonDestination; close: () => void; saved: () => void;
+}) {
   const [form,setForm]=useState<{resource:AdminResource;row:AdminRow;options:Record<string,AdminRow[]>}>();
   const [error,setError]=useState("");
   useEffect(()=>{
@@ -26,6 +30,14 @@ export default function PublishedLessonEditor({id, close, saved}: {id:string; cl
     load().catch(e=>{if(!signal.aborted)setError(errorMessage(e))});
     return ()=>controller.abort();
   },[id]);
-  if(form)return <RecordForm {...form} onCancel={close} onSaved={saved}/>;
+  if (form) {
+    const initialValues = destination && {
+      lessonDate: destination.date,
+      periodNo: String(destination.period.number),
+      startsAt: destination.date + "T" + destination.period.start,
+      endsAt: destination.date + "T" + destination.period.end,
+    };
+    return <RecordForm {...form} initialValues={initialValues} onCancel={close} onSaved={saved} />;
+  }
   return <p role="status">{error||"授業を読み込んでいます…"} <button className="secondary" onClick={close}>閉じる</button></p>;
 }

@@ -4,7 +4,7 @@ export type StatusCode = "PENDING" | "PRESENT" | "ABSENT" | "APPROVED_ABSENCE" |
 export interface User { passwordChangeRequired: boolean; userId: string; displayName: string; role: Role; studentId: string | null; teacherId: string | null }
 export interface Lesson {
   classroomName: string | null;
-  awaitingTeacher: boolean;
+  awaitingTeacher: boolean; makeup?: boolean;
   lessonId: string; courseId: string; subjectName: string; className: string; lessonDate: string;
   periodNo: number | null; startsAt: string; endsAt: string; attendanceState: AttendanceState;
   executionStatus: "PLANNED" | "HELD" | "CANCELLED"; statusCode: StatusCode | null; isLate: boolean; isEarlyLeave: boolean;

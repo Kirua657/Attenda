@@ -12,24 +12,30 @@ export default function HomeroomPage({ initialClassId, initialTermId }: { initia
   const router = useRouter();
   const [classes, setClasses] = useState<HomeroomClass[]>([]), [terms, setTerms] = useState<HomeroomTerm[]>([]);
   const [classId, setClassId] = useState(initialClassId), [termId, setTermId] = useState(initialTermId);
-  const [rows, setRows] = useState<HomeroomStudentRow[] | null>(null), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false), [loadError, setLoadError] = useState("");
+  // 一覧の結果は、どのクラス・学期のものかを key で持つ（選び直したら古い結果は表示しない）。
+  const key = classId && termId ? `${classId}/${termId}` : "";
+  const [result, setResult] = useState<{ key: string; rows: HomeroomStudentRow[] | null; error: string }>({ key: "", rows: null, error: "" });
+  const rows = result.key === key ? result.rows : null;
+  const error = loadError || (result.key === key ? result.error : "");
   useEffect(() => {
     const c = new AbortController();
     api<{ classes: HomeroomClass[]; terms: HomeroomTerm[]; defaultTermId: string | null }>("/api/teacher/homeroom", { signal: c.signal }).then(r => {
       setClasses(r.classes); setTerms(r.terms); setLoaded(true);
       setClassId(v => r.classes.some(x => x.classId === v) ? v : r.classes[0]?.classId ?? "");
       setTermId(v => r.terms.some(x => x.termId === v) ? v : r.defaultTermId ?? "");
-    }).catch(e => { if (!c.signal.aborted) setError(errorMessage(e)); });
+    }).catch(e => { if (!c.signal.aborted) setLoadError(errorMessage(e)); });
     return () => c.abort();
   }, []);
   useEffect(() => {
-    if (!classId || !termId) return;
-    const c = new AbortController(); setRows(null); setError("");
+    if (!key) return;
+    const c = new AbortController();
     router.replace(`/teacher/homeroom?classId=${classId}&termId=${termId}`, { scroll: false });
     api<{ items: HomeroomStudentRow[] }>(`/api/teacher/homeroom/classes/${classId}?termId=${termId}`, { signal: c.signal })
-      .then(r => setRows(r.items)).catch(e => { if (!c.signal.aborted) setError(errorMessage(e)); });
+      .then(r => setResult({ key, rows: r.items, error: "" }))
+      .catch(e => { if (!c.signal.aborted) setResult({ key, rows: null, error: errorMessage(e) }); });
     return () => c.abort();
-  }, [classId, termId, router]);
+  }, [key, classId, termId, router]);
   const current = classes.find(c => c.classId === classId);
   return <>
     <h1>担任クラスの出席</h1>

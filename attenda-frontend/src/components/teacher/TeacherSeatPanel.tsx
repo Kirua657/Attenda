@@ -23,7 +23,7 @@ export default function TeacherSeatPanel({ lessonId, onMoved }: { lessonId: stri
   const base = `/api/teacher/lessons/${lessonId}`;
   const [data, setData] = useState<SeatView & { moves?: Move[] } | null>(null);
   const [draft, setDraft] = useState<Arrangement>({ assigned: {}, excluded: [] });
-  const [reset, setReset] = useState(0), [reload, setReload] = useState(0);
+  const [reset, setReset] = useState(0);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [sources, setSources] = useState<Source[]>(), [source, setSource] = useState("");
   const [student, setStudent] = useState(""), [seat, setSeat] = useState(""), [reason, setReason] = useState("");
@@ -34,7 +34,7 @@ export default function TeacherSeatPanel({ lessonId, onMoved }: { lessonId: stri
       .then(view => { setData(view); setDraft(arrangement(view)); setError(""); })
       .catch(e => { if (!controller.signal.aborted) setError(errorMessage(e)); });
     return () => controller.abort();
-  }, [base, reload]);
+  }, [base]);
 
   if (!data) return error ? <p role="alert" className="error">{error}</p> : <p aria-busy="true">座席を読み込んでいます…</p>;
   const state = data.lesson.attendanceState;

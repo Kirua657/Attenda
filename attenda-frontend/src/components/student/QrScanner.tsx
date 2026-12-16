@@ -2,8 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
 import { errorMessage } from "@/lib/api";
+import { usePreferences } from "./StudentPreferences";
 import styles from "./StudentUi.module.css";
 export default function QrScanner({ onRead, disabled }: { onRead: (text: string) => void; disabled: boolean }) {
+  const { values: { autoCamera } } = usePreferences();
   const video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream | null>(null), frame = useRef(0), generation = useRef(0);
   const [running, setRunning] = useState(false), [opening, setOpening] = useState(false), [error, setError] = useState("");
   const stop = useCallback(() => {
@@ -49,7 +51,7 @@ export default function QrScanner({ onRead, disabled }: { onRead: (text: string)
   }, [disabled, opening, running, onRead, stop]);
   const attempted = useRef(false);
   useEffect(() => {
-    if (attempted.current || disabled || !navigator.permissions) return;
+    if (!autoCamera || attempted.current || disabled || !navigator.permissions) return;
     let active = true;
     void navigator.permissions.query({ name: "camera" as PermissionName }).then(permission => {
       if (!active || document.hidden || attempted.current || opening || running) return;
@@ -57,7 +59,7 @@ export default function QrScanner({ onRead, disabled }: { onRead: (text: string)
       if (permission.state === "granted") void start();
     }).catch(() => { /* 権限照会に非対応の場合は手動で開始 */ });
     return () => { active = false; };
-  }, [disabled, opening, running, start]);
+  }, [autoCamera, disabled, opening, running, start]);
   return <>
     <div className={styles.scannerFrame}>
       <video ref={video} muted playsInline className="camera" aria-label="QR読取カメラ" />
@@ -65,9 +67,17 @@ export default function QrScanner({ onRead, disabled }: { onRead: (text: string)
     </div>
     <p className={styles.scanHint}>枠内にQRコードを合わせてください。</p>
     {error && <p className="error" role="alert">{error} カメラが使えない場合は、担当教員に出席確認を依頼してください。</p>}
-    <div className="actions">
-      <button onClick={() => { attempted.current = true; void start(); }} disabled={disabled || opening || running}>{opening ? "カメラを準備中…" : "カメラを開始"}</button>
-      {(opening || running) && <button className="secondary" onClick={stop}>停止</button>}
-    </div>
+    <button type="button" className={styles.cameraButton} data-active={opening || running || undefined}
+      onClick={() => {
+        attempted.current = true;
+        if (opening || running) stop();
+        else void start();
+      }} disabled={disabled && !opening && !running}>
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+        {running || opening ? <rect x="5" y="5" width="14" height="14" rx="2"/> :
+          <><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></>}
+      </svg>
+      {opening ? "起動をキャンセル" : running ? "カメラを停止" : "カメラを開始"}
+    </button>
   </>;
 }

@@ -59,6 +59,7 @@ class AttendanceIntegrationTests {
     @Autowired Environment env;
     @Autowired TestClock clock;
     @Autowired AttendanceVerification verification;
+    @Autowired com.attenda.backend.notice.SchoolNotices schoolNotices;
     final JsonMapper json=new JsonMapper();
     long lesson;
     Client teacher, a, b;
@@ -99,6 +100,38 @@ class AttendanceIntegrationTests {
             """,Long.class,start,BASE.atOffset(ZoneOffset.UTC).plusHours(1),BASE.atOffset(ZoneOffset.UTC).plusSeconds(20));
         teacher=new Client().login("teacher-demo"); a=new Client().login("student-a"); b=new Client().login("student-b");
     }
+    @Test void adminCanDeleteUnstartedLessonAndItsSeatAssignments() throws Exception {
+        Client admin = new Client().login("admin-demo");
+        String url = "/api/admin/lessons/" + lesson;
+        long seat = jdbc.queryForObject("SELECT min(seat_id) FROM seats", Long.class);
+        jdbc.update("""
+            UPDATE lessons SET classroom_id=(SELECT classroom_id FROM seats WHERE seat_id=?),
+                seat_layout_version=(SELECT layout_version FROM seats WHERE seat_id=?) WHERE lesson_id=?
+            """, seat, seat, lesson);
+        jdbc.update("""
+            INSERT INTO seat_assignments (lesson_id, student_id, seat_id)
+            SELECT ?, student_id, ? FROM students JOIN users USING(user_id) WHERE login_id='student-a'
+            """, lesson, seat);
+        String etag = node(admin.call("GET", url, null, false)).path("etag").asText();
+        assertEquals(403, teacher.call("DELETE", url + "?etag=" + etag, null, true).statusCode());
+        assertEquals(409, admin.call("DELETE", url + "?etag=stale", null, true).statusCode());
+        assertEquals(204, admin.call("DELETE", url + "?etag=" + etag, null, true).statusCode());
+        assertEquals(404, admin.call("GET", url, null, false).statusCode());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM seat_assignments WHERE lesson_id=?", Integer.class, lesson));
+        assertEquals(1, jdbc.queryForObject(
+            "SELECT count(*) FROM admin_activity WHERE target_id=? AND resource_label='実施授業' AND operation='削除'",
+            Integer.class, lesson));
+    }
+
+    @Test void adminCannotDeleteLessonOnceAttendanceHasOpened() throws Exception {
+        open();
+        Client admin = new Client().login("admin-demo");
+        String url = "/api/admin/lessons/" + lesson;
+        String etag = node(admin.call("GET", url, null, false)).path("etag").asText();
+        assertEquals(409, admin.call("DELETE", url + "?etag=" + etag, null, true).statusCode());
+        assertEquals(200, admin.call("GET", url, null, false).statusCode());
+    }
+
     @Test void fortyIndependentSessionsRegisterAndRetryWithoutDuplicateAttendance() throws Exception {
         long course=jdbc.queryForObject("""
             INSERT INTO courses(course_code,subject_id,term_id,class_id,teacher_id,planned_total_periods,required_numerator,
@@ -185,6 +218,7 @@ class AttendanceIntegrationTests {
         assertEquals(before,node(a.call("GET",mine,null,false)).size());
         var pub=admin.call("POST",url+"/publish?revision="+(rev+1),null,true);
         assertEquals(200,pub.statusCode(),pub.body());
+        assertTrue(a.call("GET","/api/notices",null,false).body().contains("2026年11月の時間割が公開されました"));
         assertEquals(before+1,node(a.call("GET",mine,null,false)).size());
         assertEquals(409,admin.call("POST",url+"/publish?revision="+(rev+1),null,true).statusCode());
         var second=new java.util.HashMap<String,Object>(slot);
@@ -817,5 +851,70 @@ class AttendanceIntegrationTests {
         assertEquals(201,admin.call("POST","/api/admin/class-memberships",row,true).statusCode());var adjacent=new java.util.HashMap<>(row);adjacent.put("validFrom","2026-06-01");adjacent.put("validUntil","2027-01-01");assertEquals(201,admin.call("POST","/api/admin/class-memberships",adjacent,true).statusCode());
         var overlap=new java.util.HashMap<>(row);overlap.put("validFrom","2026-05-31");overlap.put("validUntil","2026-12-31");assertEquals(409,admin.call("POST","/api/admin/class-memberships",overlap,true).statusCode());assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM class_memberships WHERE student_id=?",Integer.class,Long.parseLong(student.path("id").asText())));
         assertEquals(2,node(admin.call("GET","/api/admin/class-memberships?q=M"+suffix,null,false)).path("total").asInt());
+    }
+    @Test void noticeScopeReadAndWithdrawal() throws Exception {
+        String url="/api/notices";
+        var admin=new Client().login("admin-demo");
+        var other=new Client().login("teacher-other");
+        assertEquals(403,a.call("GET",url+"/targets",null,false).statusCode());
+        assertEquals(403,teacher.call("POST",url+"/preview",Map.of("kind","ALL","key","all"),true).statusCode());
+        var msg=new java.util.HashMap<String,Object>();
+        String sid=jdbc.queryForObject("SELECT student_id::text FROM students JOIN users USING(user_id) WHERE login_id='student-a'",String.class);
+        msg.put("kind","STUDENT");msg.put("key",sid);
+        assertEquals(403,other.call("POST",url+"/preview",msg,true).statusCode());
+        var preview=teacher.call("POST",url+"/preview",msg,true);
+        assertEquals(200,preview.statusCode(),preview.body());
+        msg.put("title","連絡テスト");msg.put("body","確認してください");msg.put("priority","IMPORTANT");
+        msg.put("clientKey",java.util.UUID.randomUUID().toString());
+        msg.put("revision","old");
+        assertEquals(409,teacher.call("POST",url,msg,true).statusCode());
+        msg.put("revision",node(preview).path("revision").asText());
+        assertEquals(403,other.call("POST",url,msg,true).statusCode());
+        var sent=teacher.call("POST",url,msg,true);
+        assertEquals(200,sent.statusCode(),sent.body());
+        String id=node(sent).path("noticeId").asText();
+        assertEquals(409,teacher.call("POST",url,msg,true).statusCode());
+        assertTrue(a.call("GET",url,null,false).body().contains("連絡テスト"));
+        assertFalse(b.call("GET",url,null,false).body().contains("連絡テスト"));
+        assertEquals(404,b.call("POST",url+"/"+id+"/read",null,true).statusCode());
+        assertEquals(200,a.call("POST",url+"/"+id+"/read",null,true).statusCode());
+        assertEquals(1,node(teacher.call("GET",url+"/sent",null,false)).get(0).path("reads").asInt());
+        assertEquals(404,admin.call("POST",url+"/"+id+"/withdraw",null,true).statusCode());
+        assertEquals(200,teacher.call("POST",url+"/"+id+"/withdraw",null,true).statusCode());
+        assertFalse(a.call("GET",url,null,false).body().contains("連絡テスト"));
+    }
+
+    @Test void scheduledStaffAnnouncement() throws Exception {
+        var admin=new Client().login("admin-demo");
+        String url="/api/notices";
+        var target=Map.of("kind","TEACHERS","key","all");
+        var preview=admin.call("POST",url+"/preview",target,true);
+        assertEquals(200,preview.statusCode(),preview.body());
+        var msg=Map.of("kind","TEACHERS","key","all","title","予約テスト","body","教員向け",
+            "priority","NORMAL","publishAt",BASE.plusSeconds(60).toString(),
+            "clientKey",java.util.UUID.randomUUID().toString(),"revision",node(preview).path("revision").asText());
+        var result=admin.call("POST",url,msg,true);
+        assertEquals(200,result.statusCode(),result.body());
+        assertFalse(teacher.call("GET",url,null,false).body().contains("予約テスト"));
+        clock.advance(61);
+        assertTrue(teacher.call("GET",url,null,false).body().contains("予約テスト"));
+        assertFalse(a.call("GET",url,null,false).body().contains("予約テスト"));
+    }
+    @Test void noticeClassIsLimitedToTeacherAndLessonChangesNotifyEnrolledStudents() throws Exception {
+        var admin=new Client().login("admin-demo");
+        var target=jdbc.queryForMap("SELECT class_id,course_id FROM courses WHERE course_code='DEV-C1'");
+        var audience=Map.of("kind","CLASS","key",target.get("class_id").toString());
+        String url="/api/notices/preview";
+        var own=node(teacher.call("POST",url,audience,true));
+        var school=node(admin.call("POST",url,audience,true));
+        assertEquals(2,own.path("size").asInt());
+        assertTrue(school.path("size").asInt()>own.path("size").asInt());
+        var other=new Client().login("teacher-other");
+        assertEquals(403,other.call("POST",url,Map.of("kind","COURSE","key",target.get("course_id").toString()),true).statusCode());
+        long actor=jdbc.queryForObject("SELECT user_id FROM users WHERE login_id='admin-demo'",Long.class);
+        schoolNotices.changed(actor,lesson,Map.of("classroomId","1"),Map.of("classroomId","2"));
+        assertTrue(a.call("GET","/api/notices",null,false).body().contains("教室・授業形式が変更されました"));
+        assertTrue(b.call("GET","/api/notices",null,false).body().contains("教室・授業形式が変更されました"));
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM announcement_recipients WHERE notice_id=(SELECT max(notice_id) FROM announcements)",Integer.class));
     }
 }

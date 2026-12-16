@@ -201,7 +201,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
           <p>終了するとQR受付は再開できません。確定までは名簿から手入力できます。</p>
           <div className="actions">
             <button className="secondary" onClick={() => closeDialog.current?.close()}>受付を続ける</button>
-            <button disabled={busy} onClick={() => { closeDialog.current?.close(); void change("close"); }}>受付を終了する</button>
+            <button className="faculty-danger" disabled={busy} onClick={() => { closeDialog.current?.close(); void change("close"); }}>受付を終了する</button>
           </div>
         </dialog>
       </div>
@@ -231,7 +231,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
         {pending > 0 && <ul>{pendingStudents.map(s => <li key={s.studentId}>{s.studentNo}　{s.displayName}</li>)}</ul>}
         {needsReview > 0 && <p>本人確認待ちの{needsReview}人は、確定後も名簿から確認できます。</p>}
         <div className="actions">
-          <button disabled={busy || checking > 0} onClick={() => void change("finalize")}>
+          <button className={pending > 0 ? "faculty-danger" : undefined} disabled={busy || checking > 0} onClick={() => void change("finalize")}>
             {pending > 0 ? "未登録者を欠課として確定する" : "出席を確定する"}</button>
           <button className="secondary" disabled={busy} onClick={() => setConfirming("")}>戻る</button>
         </div>

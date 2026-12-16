@@ -1,5 +1,6 @@
 package com.attenda.backend.admin;
 
+import com.attenda.backend.notice.SchoolNotices;
 import com.attenda.backend.auth.CurrentUser;
 import com.attenda.backend.common.*;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +17,7 @@ import static com.attenda.backend.admin.AdminCatalog.*;
 @Service
 @Transactional
 public class ManagementService {
+    private final SchoolNotices notices;
     private final JdbcTemplate jdbc;private final PasswordEncoder encoder;
     /** V9で用意した本館・別館の教室（例：本館702、別館101、本館702・703大広間）。 */
     private static final SecureRandom RANDOM=new SecureRandom();
@@ -30,7 +32,9 @@ public class ManagementService {
         }
     }
     private static final java.util.regex.Pattern FIXED_ROOM=java.util.regex.Pattern.compile("(本館|別館)\\d{3}|本館702・703大広間");
-    public ManagementService(JdbcTemplate jdbc,PasswordEncoder encoder){this.jdbc=jdbc;this.encoder=encoder;}
+    public ManagementService(JdbcTemplate jdbc,PasswordEncoder encoder, SchoolNotices notices) {
+        this.notices=notices;
+        this.jdbc=jdbc;this.encoder=encoder;}
     public void admin(CurrentUser u){if(!u.admin())throw ApiException.forbidden();}
     private Resource resource(String name){Resource r=ALL.get(name);if(r==null)throw ApiException.missing();return r;}
     public List<Resource> schema(CurrentUser u){admin(u);return List.copyOf(ALL.values());}
@@ -247,9 +251,36 @@ public class ManagementService {
         jdbc.update("INSERT INTO admin_activity(actor_id,resource_label,target_id,operation) VALUES(?,?,?,?)",
             u.id(),r.label(),id,old==null?"登録":name.equals("lessons") && number(old,"teacherId")!=number(v,"teacherId")?"担当変更":"更新");
         Map<String,Object> saved=get(u,name,id);
+        if (name.equals("lessons")) notices.changed(u.id(),id,old,saved);
         if(generated!=null){saved=new LinkedHashMap<>(saved);saved.put("initialPassword",generated);}
         return saved;
     }
+    public void deleteLesson(CurrentUser user, long id, String etag) {
+        admin(user);
+        lockSchedule();
+        Rows.one(jdbc, "SELECT lesson_id FROM lessons WHERE lesson_id=? FOR UPDATE", id);
+        Map<String,Object> lesson = get(user, "lessons", id);
+        if (!Objects.equals(etag, lesson.get("etag"))) {
+            throw ApiException.conflict("STALE_VERSION", "他の操作で更新されています。時間割を再読み込みしてください。");
+        }
+        if (!"NOT_STARTED".equals(lesson.get("attendanceState")) || !"PLANNED".equals(lesson.get("executionStatus"))) {
+            throw ApiException.conflict("RULE_LOCKED", "削除できるのは、出席受付前の実施予定の授業です。");
+        }
+        boolean hasRecords = Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS (SELECT FROM attendances WHERE lesson_id=?)
+                OR EXISTS (SELECT FROM attendance_sessions WHERE lesson_id=?)
+                OR EXISTS (SELECT FROM attendance_verification_logs WHERE lesson_id=?)
+                OR EXISTS (SELECT FROM lessons WHERE makeup_for_lesson_id=?)
+            """, Boolean.class, id, id, id, id));
+        if (hasRecords || Boolean.TRUE.equals(lesson.get("isMakeup"))) {
+            throw ApiException.conflict("LESSON_IN_USE", "出席記録または補講との関連がある授業は削除できません。");
+        }
+        jdbc.update("DELETE FROM seat_assignments WHERE lesson_id=?", id);
+        jdbc.update("DELETE FROM lessons WHERE lesson_id=?", id);
+        jdbc.update("INSERT INTO admin_activity(actor_id,resource_label,target_id,operation) VALUES(?,?,?,?)",
+            user.id(), resource("lessons").label(), id, "削除");
+    }
+
     /** 本館・別館の教室は固定。名前の変更・同じ形式の名前での新規登録・座席なしへの変更はできない。 */
     private void checkClassroom(Map<String,Object> old,Map<String,Object> changed){
         boolean fixed=old!=null&&FIXED_ROOM.matcher(String.valueOf(old.get("classroomName"))).matches();

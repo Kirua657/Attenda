@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import PublishedLessonEditor from "./PublishedLessonEditor";
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import PublishedLessonEditor, { type LessonDestination } from "./PublishedLessonEditor";
 import { api, errorMessage } from "@/lib/api";
 import { today } from "@/lib/date";
+import type { AdminRow } from "@/types/reporting";
 import type { Board, Draft, Group, Slot, Lesson } from "./monthly-types";
 import css from "./Monthly.module.css";
 
@@ -14,6 +15,11 @@ function dates(month:string){
 }
 const dayName=(day:string)=>Number(day.slice(-2))+"日（"+"日月火水木金土"[dayOf(day)]+"）";
 const base="/api/admin/monthly/";
+const scheduleDragType = "application/x-attenda-schedule";
+type DragSource =
+  | { kind: "course"; courseId: string }
+  | { kind: "draft"; slot: Slot }
+  | { kind: "published"; lesson: Lesson };
 
 export default function MonthlyPage(){
   const [groups,setGroups]=useState<Group[]>([]);
@@ -86,7 +92,9 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
   const [board,setBoard]=useState(initial);
   const [slots,setSlots]=useState(initial.draft.slots);
   const [undo,setUndo]=useState<Slot[][]>([]);
-  const [publishedEdit,setPublishedEdit]=useState("");
+  const [publishedEdit, setPublishedEdit] = useState<{ id: string; destination?: LessonDestination }>();
+  const [dragSource, setDragSource] = useState<DragSource>();
+  const [dropTarget, setDropTarget] = useState("");
   const saving=useRef(false);
   const [picked,pick]=useState(initial.courses[0]?.courseId??"");
   const [search,setSearch]=useState(""),[notice,setNotice]=useState(""),[error,setError]=useState("");
@@ -140,12 +148,55 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
     const usual=board.defaults.find(d=>d.courseId===courseId&&d.periodNo===period&&d.dayOfWeek===(dayOf(date)||7));
     return {courseId,date,period,teacherId:c?.teacherId??"",roomId:usual?.roomId??c?.roomId??null,online:false};
   }
+  function dateIssue(date: string, courseId: string) {
+    const c = course(courseId);
+    if (!c || date < c.startsOn || date > c.endsOn) return "この日は授業の学期外です。";
+    if (board.events.some(event => event.noClasses && date >= event.startsOn && date <= event.endsOn)) {
+      return "この日は授業を行わない日です。";
+    }
+    return "";
+  }
   function apply(slot:Slot,old?:Slot){
-    const c=course(slot.courseId);
-    if(!c||slot.date<c.startsOn||slot.date>c.endsOn)return "この日は授業の学期外です。";
+    const issue = dateIssue(slot.date, slot.courseId);
+    if (issue) return issue;
     const other=slots.filter(s=>s!==old);
     if([...other,...board.lessons].some(s=>s.courseId===slot.courseId&&s.date===slot.date&&s.period===slot.period))return "同じ授業がこの時限にあります。";
     change([...other,slot]);return "";
+  }
+  function startDrag(event: DragEvent<HTMLButtonElement>, source: DragSource) {
+    event.dataTransfer.setData(scheduleDragType, source.kind);
+    event.dataTransfer.effectAllowed = source.kind === "course" ? "copy" : "move";
+    setDragSource(source);
+  }
+  function endDrag() {
+    setDragSource(undefined);
+    setDropTarget("");
+  }
+  function dropOn(event: DragEvent<HTMLTableCellElement>, date: string, period: Board["periods"][number]) {
+    if (!dragSource || !event.dataTransfer.types.includes(scheduleDragType)) return;
+    event.preventDefault();
+    endDrag();
+    if (busy) return;
+    if (dragSource.kind === "course") {
+      setError(apply(create(date, period.number, dragSource.courseId)));
+      return;
+    }
+
+    const source = dragSource.kind === "draft" ? dragSource.slot : dragSource.lesson;
+    if (source.date === date && source.period === period.number) return;
+    if (dragSource.kind === "draft") {
+      setError(apply({ ...dragSource.slot, date, period: period.number }, dragSource.slot));
+      return;
+    }
+
+    const issue = dateIssue(date, source.courseId);
+    if (issue) {
+      setError(issue);
+      return;
+    }
+    if (!dirty && dragSource.lesson.attendanceState === "NOT_STARTED") {
+      setPublishedEdit({ id: dragSource.lesson.lessonId, destination: { date, period } });
+    }
   }
   function details(slot?:Slot,lesson?:Lesson){
     setEdit(slot);setOriginal(slot);setLive(lesson);setError("");dialog.current?.showModal();
@@ -161,10 +212,28 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
     finally{saving.current=false;setBusy(false)}
   },[url,board.draft.revision,slots,setBusy,setDirty]);
   useEffect(()=>{
-    if(!dirty||busy||error||publishedEdit)return;
+    if(!dirty||busy||error||publishedEdit||dragSource)return;
     const timer=setTimeout(()=>void save(),1500);
     return ()=>clearTimeout(timer);
-  },[dirty,busy,error,publishedEdit,save]);
+  },[dirty,busy,error,publishedEdit,dragSource,save]);
+  async function removePublished(lesson: Lesson) {
+    if (busy || dirty) return;
+    setBusy(true);
+    setError("");
+    try {
+      const path = "/api/admin/lessons/" + lesson.lessonId;
+      const row = await api<AdminRow>(path);
+      if (!confirm(String(row.label) + " を時間割から削除しますか？ 座席割当も削除され、元に戻せません。")) return;
+      await api<void>(path + "?etag=" + encodeURIComponent(row.etag), { method: "DELETE" });
+      setBoard(previous => ({ ...previous, lessons: previous.lessons.filter(item => item.lessonId !== lesson.lessonId) }));
+      dialog.current?.close();
+      setNotice("公開済みの授業を削除しました。");
+    } catch (error) {
+      setError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function publish(){
     preview.current?.close();setBusy(true);setError("");setNotice("");
     try{
@@ -177,11 +246,16 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
   }
   const other=board.lessons.filter(l=>!board.periods.some(p=>p.number===l.period));
   function published(l:Lesson){
-    return <button key={l.lessonId} className={css.live} onClick={()=>details(undefined,l)}>
+    const movable = !busy && !dirty && !l.cancelled && l.attendanceState === "NOT_STARTED";
+    return <button key={l.lessonId} className={css.live} onClick={()=>details(undefined,l)}
+      draggable={movable} onDragStart={event => { if (movable) startDrag(event, { kind: "published", lesson: l }); }}
+      onDragEnd={endDrag}>
       {l.cancelled?"休講 ・ ":l.isMakeup?"補講 ・ ":""}{l.subjectName}<small>{l.online?"Web":l.room??"教室未定"} · {l.teacher}</small></button>;
   }
   function list(start:number,end?:number){
-    return visible.slice(start,end).map(c=><button key={c.courseId} aria-pressed={picked===c.courseId} onClick={()=>pick(c.courseId)}>
+    return visible.slice(start,end).map(c=><button key={c.courseId} aria-pressed={picked===c.courseId} onClick={()=>pick(c.courseId)}
+      draggable={!busy} onDragStart={event => startDrag(event, { kind: "course", courseId: c.courseId })}
+      onDragEnd={endDrag}>
       {c.subjectName}<small>{teacher(c.teacherId)} · {c.courseCode}</small></button>);
   }
   return <>
@@ -227,7 +301,7 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
           <button className="secondary" onClick={copyMonth}>前月の公開授業を同じ週・曜日にコピー</button>
         </details>
         <div className={css.legend}><b>{Number(month.slice(-2))}月</b>　<span>下書き</span>　公開済み {board.lessons.length}件</div>
-        <p className={css.hint}>{selected?"＋で「"+selected.subjectName+"」を配置。授業名を押すと詳細を開きます。":"授業を選んでから、表の＋を押してください。"}</p>
+        <p className={css.hint}>授業をドラッグして配置・移動できます。{selected ? "「" + selected.subjectName + "」は＋でも配置できます。" : "＋を使う場合は左から授業を選んでください。"}</p>
         {!board.periods.length?<Link href="/admin/periods">時限を登録してください</Link>:
         <div className={css.scroll}><table style={{minWidth:76+board.periods.length*124}}>
           <thead><tr><th>日付</th>{board.periods.map(p=><th key={p.number}>{p.number}限<small>{p.start.slice(0,5)}〜{p.end.slice(0,5)}</small></th>)}</tr></thead>
@@ -236,8 +310,22 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
             {board.periods.map(p=>{
               const matches=(s:Slot|Lesson)=>s.date===day&&s.period===p.number;
               const saved=board.lessons.filter(matches),pending=slots.filter(matches);
-              return <td key={p.number}>{saved.map(published)}
-                {pending.map(s=><button key={s.courseId} className={css.draft} onClick={()=>details(s)}>
+              const cell = day + "/" + p.number;
+              return <td key={p.number} data-drop-target={dropTarget === cell || undefined}
+                onDragOver={event => {
+                  if (busy || !dragSource || !event.dataTransfer.types.includes(scheduleDragType)) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = dragSource.kind === "course" ? "copy" : "move";
+                  setDropTarget(cell);
+                }}
+                onDragLeave={event => {
+                  if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+                  setDropTarget(current => current === cell ? "" : current);
+                }}
+                onDrop={event => dropOn(event, day, p)}>
+                {saved.map(published)}
+                {pending.map(s=><button key={s.courseId} className={css.draft} onClick={()=>details(s)}
+                  draggable={!busy} onDragStart={event => startDrag(event, { kind: "draft", slot: s })} onDragEnd={endDrag}>
                   {course(s.courseId)?.subjectName??"授業を再設定"}<small>{place(s)} · {teacher(s.teacherId)}</small>
                 </button>)}
                 <button className={saved.length+pending.length?css.extra:css.add} disabled={!selected}
@@ -248,11 +336,24 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
         {other.length>0&&<details><summary>臨時授業（{other.length}件）</summary>{other.map(l=><div key={l.lessonId}>{dayName(l.date)} {l.start}〜{l.finish}{published(l)}</div>)}</details>}
       </section>
     </fieldset>
-    <dialog ref={dialog} onClose={()=>setError("")}>
+    <dialog ref={dialog} onClose={()=>setError("")} onCancel={event => { if (busy) event.preventDefault(); }}>
       {live&&<><h2>{live.subjectName}</h2><p>{dayName(live.date)}　{live.start}〜{live.finish}</p>
         <p>{live.teacher} ／ {live.online?"Web":live.room??"教室未定"} ／ {live.cancelled?"休講":"公開済み"}</p>
-        {live.attendanceState==="NOT_STARTED"&&<button disabled={busy||dirty} onClick={()=>{dialog.current?.close();setPublishedEdit(live.lessonId)}}>この授業を変更・休講にする</button>}</>}
-      {edit&&<><h2>{dayName(edit.date)} {edit.period}限の下書き</h2>
+        {error && <p className="error" role="alert">{error}</p>}
+        {live.attendanceState === "NOT_STARTED" && <div className={css.tools}>
+          <button disabled={busy || dirty} onClick={() => { dialog.current?.close(); setPublishedEdit({ id: live.lessonId }); }}>
+            この授業を変更・休講にする
+          </button>
+          {!live.cancelled && !live.isMakeup && <button className="secondary" disabled={busy || dirty}
+            onClick={() => void removePublished(live)}>公開済みの授業を削除</button>}
+        </div>}</>}
+      {edit&&<><h2>下書きの授業</h2>
+        <label>日付<select value={edit.date} onChange={event => setEdit({ ...edit, date: event.target.value })}>
+          {days.map(day => <option key={day} value={day}>{dayName(day)}</option>)}
+        </select></label>
+        <label>時限<select value={edit.period} onChange={event => setEdit({ ...edit, period: Number(event.target.value) })}>
+          {board.periods.map(period => <option key={period.number} value={period.number}>{period.number}限</option>)}
+        </select></label>
         <label>授業<select value={edit.courseId} onChange={e=>setEdit(create(edit.date,edit.period,e.target.value))}>
           {board.courses.map(c=><option key={c.courseId} value={c.courseId}>{c.subjectName} ／ {c.courseCode}</option>)}</select></label>
         <label>担当教員<select value={edit.teacherId} onChange={e=>setEdit({...edit,teacherId:e.target.value})}>
@@ -264,13 +365,13 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
         {error&&<p role="alert">{error}</p>}
         <div className={css.tools}>
           <button onClick={()=>{const issue=apply(edit,original);if(issue)setError(issue);else dialog.current?.close()}}>変更を反映</button>
-          <button className="secondary" onClick={()=>{change(slots.filter(s=>s!==original));dialog.current?.close()}}>下書きから外す</button>
+          <button className="secondary" onClick={()=>{change(slots.filter(s=>s!==original));dialog.current?.close()}}>下書きから削除</button>
         </div></>}
-      <button className="secondary" onClick={()=>dialog.current?.close()}>閉じる</button>
+      <button className="secondary" disabled={busy} onClick={()=>dialog.current?.close()}>閉じる</button>
     </dialog>
-    {publishedEdit&&<PublishedLessonEditor id={publishedEdit} close={()=>setPublishedEdit("")} saved={()=>{
-      setPublishedEdit("");retry();
-    }}/>}
+    {publishedEdit && <PublishedLessonEditor {...publishedEdit} close={() => setPublishedEdit(undefined)} saved={() => {
+      setPublishedEdit(undefined);retry();
+    }} />}
     <dialog ref={preview}>
       <h2>{board.name}　{month.replace("-","年")}月</h2>
       <p>下書き {slots.length}件を担当教員と各授業の履修者に公開します。公開済みの授業は維持されます。</p>
