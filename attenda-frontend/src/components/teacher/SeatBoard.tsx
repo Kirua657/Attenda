@@ -41,6 +41,7 @@ export default function SeatBoard({ roster, onSelect, disabled = false }: {
             const review = student?.verification?.state === "REVIEW_REQUIRED";
             const className = `${styles.seat} ${student ? seatTone(student) : styles.empty}`;
             const position = { gridRow: seat.rowPosition + 1, gridColumn: seat.columnPosition };
+            if(!seat.isActive&&!seat.excluded)return <span key={seat.seatId} aria-label="通路" style={{...position,minHeight:40}}/>;
             const content = <>
               <span className={styles.code}>{seat.seatCode}</span>
               <strong>{student?.displayName ?? (seat.isActive ? "空席" : "使用しない席")}</strong>

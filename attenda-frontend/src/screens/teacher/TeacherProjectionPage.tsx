@@ -13,7 +13,7 @@ const CHECK_INTERVAL_MS = 2_000;
 
 export default function TeacherProjectionPage({ lessonId }: { lessonId: string }) {
   const { user, loading, error } = useAuth();
-  const allowed = user?.role === "TEACHER" || user?.role === "ADMIN";
+  const allowed = user?.role === "TEACHER";
   const [qr, setQr] = useState<Qr | null>(null);
   const [caption, setCaption] = useState("");
   const [message, setMessage] = useState("QRを準備しています…");

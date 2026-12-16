@@ -17,7 +17,7 @@ class RegisterExportTests {
 
     @Test void workbookUsesTextCellsAndIncludesEveryRow(@TempDir Path dir) throws IOException {
         var rows = new ArrayList<String[]>();
-        rows.add(new String[]{"授業日","時限","授業コード","科目","学生番号","氏名"});
+        rows.add(new String[]{"授業日","時限","授業コード","科目","学籍番号","氏名"});
         for (int i=0; i<201; i++) rows.add(new String[]{"2026-12-08","1","C1","科目","00123","=1+1"});
         var files = new HashMap<String,String>();
         Path workbook = Files.write(dir.resolve("register.xlsx"), RegisterExport.workbook(rows));

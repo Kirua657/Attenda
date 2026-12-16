@@ -2,9 +2,10 @@
 import { useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 import styles from "./CsvImport.module.css";
+import type { IssuedAccount } from "./IssuedPasswords";
 
 const columns: Record<string, string[]> = {
-  students: ["学生番号", "氏名", "ログインID", "初期パスワード", "在籍状態"],
+  students: ["学籍番号", "氏名", "ログインID", "在籍状態"],
   teachers: ["教員コード", "氏名", "ログインID", "初期パスワード"],
   lessons: ["開講授業コード", "教員コード", "実施日", "時限", "開始", "終了", "形態"],
 };
@@ -21,9 +22,11 @@ function parseLine(line: string, number: number) {
   }
 }
 
-export default function CsvImport({ resource, saved }: { resource: string; saved: (message: string) => void }) {
+export default function CsvImport({ resource, saved }: { resource: string; saved: (message: string, accounts?: IssuedAccount[]) => void }) {
   const headers = columns[resource];
   const accounts = resource !== "lessons";
+  // 学生の初期パスワードは自動で作るので、CSVで指定するのは教員だけ
+  const passwordColumn = resource === "teachers";
   const fileInput = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<string[][]>([]);
   const [error, setError] = useState("");
@@ -52,9 +55,9 @@ export default function CsvImport({ resource, saved }: { resource: string; saved
         const cells = parseLine(line, i+2);
         if (cells.length !== headers.length || cells.some(c => !c.trim()))
           throw new Error(`${i+2}行目の列数と空欄を確認してください。`);
-        if (accounts && (cells[3].length < 12 || new TextEncoder().encode(cells[3]).length > 72))
+        if (passwordColumn && (cells[3].length < 12 || new TextEncoder().encode(cells[3]).length > 72))
           throw new Error(`${i+2}行目の初期パスワードは12文字以上、72バイト以内です。`);
-        return cells.map((value,index) => accounts && index === 3 ? value : value.trim());
+        return cells.map((value,index) => passwordColumn && index === 3 ? value : value.trim());
       });
       setRows(parsed);
     } catch (e) { setError(e instanceof TypeError ? "UTF-8形式のCSVを選択してください。" : errorMessage(e)); }
@@ -64,17 +67,18 @@ export default function CsvImport({ resource, saved }: { resource: string; saved
     setBusy(true);
     setError("");
     try {
-      const result = await api<{ added: number }>(`/api/admin/${resource}/import`, { method: "POST", body: rows });
+      const result = await api<{ added: number; accounts?: IssuedAccount[] }>(`/api/admin/${resource}/import`, { method: "POST", body: rows });
       clear();
       if (details.current) details.current.open = false;
-      saved(`${result.added}件を一括登録しました。`);
+      saved(`${result.added}件を一括登録しました。${result.accounts?.length ? "初期パスワードを控えてください。" : ""}`, result.accounts ?? []);
     } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
   return <details className={styles.box} ref={details} onToggle={e => { if (!e.currentTarget.open && !busy) clear(); }}>
     <summary>CSVで一括登録</summary>
     <p>UTF-8形式で一度に100件まで。エラーがあると全件取り消します。既存データは上書きしません。</p>
-    <p>{accounts ? "初期パスワードは個別に設定し、本人だけに伝えてください。初回ログイン時に変更が必要です。登録後は元ファイルを安全に管理してください。" :
+    <p>{resource === "students" ? "初期パスワードは自動で作成し、登録後に一覧で1回だけ表示します（CSVで保存できます）。本人だけに伝えてください。初回ログイン時に変更が必要です。" :
+      accounts ? "初期パスワードは個別に設定し、本人だけに伝えてください。初回ログイン時に変更が必要です。登録後は元ファイルを安全に管理してください。" :
       "例：2026-12-08、1、09:15、10:45、NORMAL（対面）またはONLINE（Web）。教室・座席は登録後に設定します。"}</p>
     {resource === "students" && <p>在籍状態は ENROLLED（在籍）、LEAVE（休学）、WITHDRAWN（退学）、GRADUATED（卒業）です。在籍以外の学生は無効なアカウントとして登録されます。</p>}
     <div className={styles.choose}>
@@ -87,7 +91,7 @@ export default function CsvImport({ resource, saved }: { resource: string; saved
       <h2>登録前の確認（{rows.length}件）</h2>
       <div className={styles.preview}><table><thead><tr>{headers.map(h => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>{rows.map((row,i) => <tr key={i}>{row.map((value,j) =>
-          <td key={j}>{accounts && j === 3 ? "非表示" : value}</td>)}</tr>)}</tbody>
+          <td key={j}>{passwordColumn && j === 3 ? "非表示" : value}</td>)}</tr>)}</tbody>
       </table></div>
       <div className="actions">
         <button disabled={busy} onClick={submit}>{busy ? "登録中…" : `${rows.length}件を登録する`}</button>

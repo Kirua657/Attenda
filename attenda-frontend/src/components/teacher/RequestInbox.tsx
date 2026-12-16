@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 import type { Roster, RosterStudent } from "@/types/attendance";
-import type { ReviewRequest } from "@/types/reporting";
+import { requestLabels, type ReviewRequest } from "@/types/reporting";
 import CorrectionDialog from "./CorrectionDialog";
 
 export default function RequestInbox({ roster, onSaved }: { roster?: Roster; onSaved?: (result: Roster) => void }) {
@@ -29,10 +29,10 @@ export default function RequestInbox({ roster, onSaved }: { roster?: Roster; onS
   if (error) return <p role="alert" className="error">{error}</p>;
   if (!items.length) return null;
   return <section className="inbox" aria-label="訂正申請">
-    <h2>訂正申請　{items.length}件</h2>
+    <h2>欠席・訂正申請　{items.length}件</h2>
     <ul>{items.map(item => <li key={item.requestId}>
       <div>
-        <strong>{item.studentNo}　{item.displayName}</strong>
+        <strong>{item.studentNo}　{item.displayName}　{requestLabels[item.requestKind]}</strong>
         <small>{item.lessonDate} ｜ {item.periodNo ? item.periodNo + "限" : "臨時"} ｜ {item.subjectName}</small>
         {roster && <p>{item.reason}</p>}
         {item.version !== item.originalVersion && <p className="notice">申請後に記録が変更されています。現在の内容を確認してください。</p>}

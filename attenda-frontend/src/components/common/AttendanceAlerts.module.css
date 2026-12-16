@@ -1,0 +1,7 @@
+.count {margin-left:10px;font-size:13px;font-weight:700;padding:3px 9px;border-radius:999px;background:#fdecea;color:#a1261b;vertical-align:middle}
+.badge {display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;background:#fff1d6;color:#8a5a00;white-space:nowrap}
+.badgeShortage {composes:badge;background:#fdecea;color:#a1261b}
+.shortage td {background:#fff8f7}
+.student {margin:14px 0;padding:12px 16px;border-radius:12px;background:#fff4e5;border:1px solid #f0c27a;color:#6b4300}
+.student p {margin:4px 0}
+.student a {margin-left:8px;font-weight:600}

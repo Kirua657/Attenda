@@ -3,10 +3,10 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import type { AdminRow, AdminResource, PageResult, SeatView } from "../../src/types/reporting";
 const password = process.env.ATTENDA_DEV_PASSWORD;
 test.beforeAll(() => { if (!password) throw new Error("ATTENDA_DEV_PASSWORDを設定してください。"); });
-async function login(page: Page, id: string) { await page.goto("/login"); await page.getByLabel("ログインID", { exact: true }).fill(id); await page.getByLabel("パスワード", { exact: true }).fill(password!); await page.getByRole("button", { name: "ログイン", exact: true }).click(); await expect(page).not.toHaveURL(/\/login$/);
+async function login(page: Page, id: string, initial = password!) { await page.goto("/login"); await page.getByLabel("ログインID", { exact: true }).fill(id); await page.getByLabel("パスワード", { exact: true }).fill(initial); await page.getByRole("button", { name: "ログイン", exact: true }).click(); await expect(page).not.toHaveURL(/\/login$/);
   if (id.startsWith("qa-")) {
     const next = `Change-${id}-2026`;
-    await page.getByLabel("仮パスワード", { exact: true }).fill(password!);
+    await page.getByLabel("仮パスワード", { exact: true }).fill(initial);
     await page.getByLabel("新しいパスワード", { exact: true }).fill(next);
     await page.getByLabel("もう一度入力").fill(next);
     await page.getByRole("button", { name: "変更して再ログイン" }).click();
@@ -34,8 +34,8 @@ async function fixture(request: APIRequestContext) {
   const subject = await create(request, "subjects", { subjectCode: `S${tag}`, subjectName: `結合検証科目${tag}`, subjectTypeId: types.items[0].id, isActive: true });
   const course = await create(request, "courses", { courseCode: `C${tag}`, subjectId: subject.id, termId: term.id, classId: clazz.id, teacherId: teacher.id, plannedTotalPeriods: 0, requiredNumerator: 2, requiredDenominator: 3, lateConversionCount: 3, earlyConversionCount: 3, isActive: true });
   const readyCourse = await call(request, "PATCH", `/api/admin/courses/${course.id}`, { etag: course.etag, plannedTotalPeriods: 2 });
-  const studentA = await create(request, "students", { studentNo: `A${tag}`, displayName: `結合学生A${tag}`, loginId: `qa-a-${tag}`, password, studentState: "ENROLLED", isActive: true });
-  const studentB = await create(request, "students", { studentNo: `B${tag}`, displayName: `結合学生B${tag}`, loginId: `qa-b-${tag}`, password, studentState: "ENROLLED", isActive: true });
+  const studentA = await create(request, "students", { studentNo: `A${tag}`, displayName: `結合学生A${tag}`, loginId: `qa-a-${tag}`, studentState: "ENROLLED", isActive: true });
+  const studentB = await create(request, "students", { studentNo: `B${tag}`, displayName: `結合学生B${tag}`, loginId: `qa-b-${tag}`, studentState: "ENROLLED", isActive: true });
   for (const [index, student] of [studentA, studentB].entries()) await create(request, "class-memberships", { studentId: student.id, classId: clazz.id, attendanceNo: index + 1, validFrom: year + "-01-01", validUntil: null });
   await create(request, "course-students", { courseId: course.id, studentId: studentB.id, validFrom: year + "-01-01", validUntil: null, assignmentSource: "INDIVIDUAL", reason: "個別指定を保持" });
   const bulk = await call<{ added: number; skipped: number }>(request, "POST", "/api/admin/course-students/from-class", { courseId: course.id, classId: clazz.id, validFrom: year + "-01-01", validUntil: null, reason: "クラスから追加" }); expect(bulk.added).toBe(1); expect(bulk.skipped).toBe(1);
@@ -75,8 +75,8 @@ test("管理から授業と座席を準備し、学生の履歴・集計と教�
     await admin.goto("/admin/seats");await admin.getByLabel("授業日",{exact:true}).fill(String(f.lesson.lessonDate));
     await admin.getByLabel("授業を検索").fill(String(f.course.courseCode));
     await admin.locator(`[data-lesson="${f.lesson.id}"]`).click();
-    await admin.getByRole("combobox", { name: "当日の教室", exact: true }).selectOption(f.room.id);
-    await admin.getByRole("combobox", { name: "使う座席配置", exact: true }).selectOption({ label: "1行×2列・2席（配置1）" });
+    await admin.getByRole("group", { name: "当日の教室" }).getByRole("button", { name: String(f.room.classroomName), exact: true }).click();
+    await admin.getByRole("combobox", { name: "使う座席配置", exact: true }).selectOption({ label: "1行×2列・2席（配置1）・標準" });
     await admin.getByRole("button", { name: "教室と配置を保存" }).click();
     await expect(admin.getByRole("status")).toContainText("教室と座席配置を保存しました");
     const seats = await call<SeatView>(admin.request, "GET", `/api/admin/lessons/${f.lesson.id}/seats`);
@@ -92,9 +92,9 @@ test("管理から授業と座席を準備し、学生の履歴・集計と教�
     await criteria.locator("summary").click();
     await expect(criteria).toHaveAttribute("open", "");
     const token = await teacher.getByTestId("qr-token").textContent();
-    const student = await studentContext.newPage();await login(student, `qa-a-${f.tag}`);await student.goto("/student/scan");await student.getByText("検証用：QR文字列を入力する", { exact: true }).click();await student.getByLabel("QR文字列", { exact: true }).fill(token!);await student.getByRole("button", { name: "出席を登録", exact: true }).click();await expect(student.getByRole("heading", { name: "出席情報を登録しました" })).toBeVisible();await expect(student.getByText(String(f.subject.subjectName), { exact: true })).toBeVisible();
+    const student = await studentContext.newPage();await login(student, `qa-a-${f.tag}`, String(f.studentA.initialPassword));await student.goto("/student/scan");await student.getByText("検証用：QR文字列を入力する", { exact: true }).click();await student.getByLabel("QR文字列", { exact: true }).fill(token!);await student.getByRole("button", { name: "出席を登録", exact: true }).click();await expect(student.getByRole("heading", { name: "出席情報を登録しました" })).toBeVisible();await expect(student.getByText(String(f.subject.subjectName), { exact: true })).toBeVisible();
     await teacher.getByRole("button", { name: "座席表", exact: true }).click();await expect(teacher.getByText(String(f.studentA.displayName), { exact: false })).toBeVisible();await teacher.getByRole("button", { name: "出席番号順一覧", exact: true }).click();
-    await teacher.getByLabel("氏名・学生番号で絞込み").fill(String(f.studentA.studentNo));
+    await teacher.getByLabel("氏名・学籍番号で絞込み").fill(String(f.studentA.studentNo));
     await expect(teacher.getByText("一覧の表示 1人 / 全体 2人")).toBeVisible();
     await teacher.getByRole("button", { name: "受付を終了", exact: true }).click();
     await teacher.getByRole("dialog").getByRole("button", { name: "受付を終了する" }).click();
@@ -112,15 +112,15 @@ test("管理から授業と座席を準備し、学生の履歴・集計と教�
     await teacher.getByRole("button", { name: "未登録者を欠課として確定する" }).click();
     await expect(studentARow).toBeVisible();
     const row = teacher.getByRole("row").filter({ hasText: String(f.studentB.studentNo) });await expect(row).toContainText("欠課");await row.getByRole("button", { name: "訂正", exact: true }).click();await teacher.getByLabel("基本区分").selectOption("APPROVED_ABSENCE");await teacher.getByLabel("備考（学生にも表示）", { exact: true }).fill("本人の申請を確認した備考");await teacher.getByLabel("訂正理由").fill("公認欠席の申請を確認");await teacher.getByRole("button", { name: "理由を記録して保存" }).click();await expect(row).toContainText("公認欠席");await row.getByRole("button", { name: "変更履歴", exact: true }).click();await expect(teacher.getByRole("dialog")).toContainText("公認欠席の申請を確認");await teacher.getByRole("button", { name: "閉じる", exact: true }).click();
-    await student.getByRole("link", { name: "対象科目", exact: true }).click();
-    await expect(student.getByRole("heading", { name: "対象科目一覧" })).toBeVisible();
+    await student.getByRole("link", { name: "出席状況", exact: true }).click();
+    await expect(student.getByRole("heading", { name: "出席状況", exact: true })).toBeVisible();
     await student.getByRole("article").filter({ hasText: String(f.subject.subjectName) }).getByRole("link", { name: "出席状況と履歴を見る" }).click();
     await expect(student.getByText("100.0%", { exact: true })).toBeVisible();
     const forecast = student.getByRole("region", { name: "追加欠課の見込み" });
     await expect(forecast).toContainText("0時限");
     await expect(forecast).toContainText("設定された出席基準での見込み");
     await student.getByRole("button", { name: "履歴", exact: true }).click();await expect(student.getByRole("article").first()).toContainText(String(f.subject.subjectName));await expect(student.getByText(String(f.studentB.displayName), { exact: true })).toHaveCount(0);expect(await student.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await teacher.goto("/teacher/history");await teacher.getByRole("combobox", { name: "担当科目", exact: true }).selectOption(f.course.id);await teacher.getByRole("combobox", { name: "集計する学生", exact: true }).selectOption(f.studentA.id);await expect(teacher.getByText("100.0%", { exact: true })).toBeVisible();
+    await teacher.goto("/teacher/history");await teacher.getByRole("button",{name:"科目別集計",exact:true}).click();await teacher.getByRole("combobox", { name: "担当科目", exact: true }).selectOption(f.course.id);await teacher.getByRole("combobox", { name: "集計する学生", exact: true }).selectOption(f.studentA.id);await expect(teacher.getByText("100.0%", { exact: true })).toBeVisible();
     const later = await call(admin.request, "POST", `/api/admin/classrooms/${f.room.id}/layouts`, { rows: 2, columns: 2 });expect(later.layoutVersion).toBe(2);const frozen = await call<SeatView>(admin.request, "GET", `/api/admin/lessons/${f.lesson.id}/seats`);expect(frozen.seats).toHaveLength(2);expect(frozen.lesson.seatLayoutVersion).toBe(1);
     if (process.env.ATTENDA_SCREENSHOTS) { await teacher.screenshot({ path: `${process.env.ATTENDA_SCREENSHOTS}/report-teacher.png`, fullPage: true });await student.screenshot({ path: `${process.env.ATTENDA_SCREENSHOTS}/report-student-360.png`, fullPage: true });await admin.goto("/admin/subjects");await expect(admin.getByRole("heading", {name:"科目管理",exact:true})).toBeVisible();await expect(admin.locator("table")).toBeVisible();await admin.screenshot({ path: `${process.env.ATTENDA_SCREENSHOTS}/admin-subjects.png`, fullPage: true }); }
   } finally { await Promise.allSettled([adminContext.close(),teacherContext.close(),studentContext.close()]); }

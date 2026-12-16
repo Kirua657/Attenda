@@ -1,11 +1,15 @@
+\set ON_ERROR_STOP on
+\encoding UTF8
 -- 実在の学生データを使わない発表用サンプル。専用DBでdev起動した後にpsqlから実行する。
+BEGIN;
+SET LOCAL TIME ZONE 'Asia/Tokyo';
 DO $$
 DECLARE
     demo_password_hash varchar(255);
     demo_today date := (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo')::date;
     -- 実演用の2限は投入直後から開始。学校時刻で再現する場合は fixed を指定。
     live_demo boolean := current_setting('attenda.demo_mode', true) IS DISTINCT FROM 'fixed';
-    demo_year integer := extract(year FROM demo_today);
+    demo_year integer := extract(year FROM demo_today - interval '3 months');
     demo_teacher_user bigint;
     demo_teacher bigint;
     demo_term bigint;
@@ -17,6 +21,13 @@ DECLARE
     demo_lesson bigint;
     closed_qr bigint;
     plan record;
+    demo_layout integer;
+    exercise_type bigint;
+    winter_start date := make_date(demo_year, 12, 19);
+    winter_end date := make_date(demo_year + 1, 1, 6);
+    weekday integer := least(5, extract(isodow FROM demo_today)::int);
+    item record;
+    meeting record;
 BEGIN
     IF current_database() !~ '^attenda_presentation(_[0-9]+)?$' THEN
         RAISE EXCEPTION 'Use a dedicated attenda_presentation database.';
@@ -24,7 +35,11 @@ BEGIN
 
     PERFORM pg_advisory_xact_lock(47472, 2);
     IF EXISTS (SELECT 1 FROM courses WHERE course_code = 'DEMO-WEB') THEN
-        RAISE NOTICE 'Presentation fixtures already exist.';
+        IF (SELECT count(*) FROM courses WHERE course_code IN
+            ('DEMO-WEB','DEMO-DB','DEMO-NET','DEMO-SPRING-APP','DEMO-PRESENT-SKILLS')) <> 5 THEN
+            RAISE EXCEPTION 'Older presentation fixtures exist. Use a new empty attenda_presentation_<digits> database.';
+        END IF;
+        RAISE NOTICE 'Five presentation courses already exist. Keeping current data.';
         RETURN;
     END IF;
 
@@ -36,11 +51,11 @@ BEGIN
     END IF;
 
     INSERT INTO academic_terms (academic_year, term_name, starts_on, ends_on)
-    VALUES (demo_year, '発表用学期', demo_today - 60, demo_today + 60)
+    VALUES (demo_year, '後期', demo_today - 100, demo_today + 100)
     RETURNING term_id INTO demo_term;
 
-    INSERT INTO classes (academic_year, class_name, grade, is_active)
-    VALUES (demo_year, '情報システム科 2A', 2, true) RETURNING class_id INTO demo_class;
+    INSERT INTO classes (academic_year, class_name, grade, department_name, major_name, is_active)
+    VALUES (demo_year, 'S3A1', 3, '情報エキスパート学科', 'システム＆AIエンジニア専攻', true) RETURNING class_id INTO demo_class;
 
     INSERT INTO users (login_id, password_hash, display_name, role, is_active, created_at, updated_at)
     VALUES ('presentation-teacher', demo_password_hash, '井上 真理', 'TEACHER', true, now(), now())
@@ -63,18 +78,23 @@ BEGIN
         RETURNING user_id, login_id
     ), demo_students AS (
         INSERT INTO students (user_id, student_no, student_state)
-        SELECT user_id, 'S2A-' || right(login_id, 2), 'ENROLLED' FROM student_accounts
+        SELECT user_id, 'S3A1-' || right(login_id, 2), 'ENROLLED' FROM student_accounts
         RETURNING student_id, student_no
     )
     INSERT INTO class_memberships (student_id, class_id, attendance_no, valid_from)
-    SELECT student_id, demo_class, right(student_no, 2)::smallint, demo_today - 60
+    SELECT student_id, demo_class, right(student_no, 2)::smallint, demo_today - 100
     FROM demo_students;
 
-    INSERT INTO classrooms (classroom_name, current_layout_version, is_active)
-    VALUES ('実習室 302', 1, true) RETURNING classroom_id INTO demo_room;
-    INSERT INTO seats (classroom_id, layout_version, seat_code, row_position, column_position, is_active)
-    SELECT demo_room, 1, 'R' || row_no || '-C' || column_no, row_no, column_no, true
-    FROM generate_series(1, 5) AS row_no CROSS JOIN generate_series(1, 6) AS column_no;
+    SELECT classroom_id, current_layout_version INTO STRICT demo_room, demo_layout
+    FROM classrooms WHERE classroom_name = '本館503' AND uses_seats;
+    IF (SELECT count(*) FROM seats WHERE classroom_id=demo_room AND layout_version=demo_layout AND is_active) < 30 THEN
+        RAISE EXCEPTION 'Room 503 requires at least 30 active seats.';
+    END IF;
+    INSERT INTO calendar_events(event_name,class_id,starts_on,ends_on,no_classes)
+    VALUES ('冬期休暇',demo_class,winter_start,winter_end,true);
+    INSERT INTO subject_types(type_name,required_numerator,required_denominator)
+    VALUES ('演習',2,3) ON CONFLICT(type_name) DO NOTHING;
+    SELECT subject_type_id INTO STRICT exercise_type FROM subject_types WHERE type_name='演習';
 
     INSERT INTO periods (period_no, start_time, end_time)
     VALUES (1, '09:15', '10:45'), (2, '11:00', '12:30'), (3, '13:30', '15:00'), (4, '15:15', '16:45')
@@ -88,9 +108,9 @@ BEGIN
                 (demo_today + p.end_time) AT TIME ZONE 'Asia/Tokyo' AS ends_at,
                 (demo_today + COALESCE(s.example_base_at, p.start_time)) AT TIME ZONE 'Asia/Tokyo' AS base_at
             FROM (VALUES
-                ('DEMO-WEB', 'Webアプリケーション開発', 1, time '09:30'),
-                ('DEMO-DB', 'データベース演習', 2, NULL),
-                ('DEMO-NET', 'ネットワーク基礎', 3, NULL)
+                ('DEMO-WEB', '卒業研究', 1, time '09:30'),
+                ('DEMO-DB', 'SpringBoot（基礎）', 2, NULL),
+                ('DEMO-NET', '実践システム開発演習', 3, NULL)
             ) AS s(code, title, period_no, example_base_at)
             JOIN periods p ON p.period_no = s.period_no
         )
@@ -110,27 +130,33 @@ BEGIN
         ORDER BY period_no
     LOOP
         INSERT INTO subjects (subject_code, subject_name, subject_type_id, is_active)
-        VALUES (plan.code, plan.title, lecture_type, true) RETURNING subject_id INTO demo_subject;
+        VALUES (plan.code, plan.title, CASE WHEN plan.code = 'DEMO-DB' THEN lecture_type ELSE exercise_type END, true) RETURNING subject_id INTO demo_subject;
         INSERT INTO courses (course_code, subject_id, term_id, class_id, teacher_id, planned_total_periods,
             required_numerator, required_denominator, late_conversion_count, early_conversion_count, is_active)
         VALUES (plan.code, demo_subject, demo_term, demo_class, demo_teacher, 15, 2, 3, 3, 3, true)
         RETURNING course_id INTO demo_course;
         INSERT INTO course_students (course_id, student_id, valid_from, assignment_source)
-        SELECT demo_course, student_id, demo_today - 60, 'CLASS'
+        SELECT demo_course, student_id, demo_today - 100, 'CLASS'
         FROM class_memberships WHERE class_id = demo_class;
         -- 6回の確定履歴、当日の1回、今後の8回で計15時限。
-        WITH dates AS (
-            SELECT n, demo_today + n * 7 AS day,
-                (demo_today + n * 7 + p.start_time) AT TIME ZONE 'Asia/Tokyo' AS start_at,
-                (demo_today + n * 7 + p.end_time) AT TIME ZONE 'Asia/Tokyo' AS end_at
-            FROM generate_series(-6,8) n CROSS JOIN periods p
-            WHERE n<>0 AND p.period_no=plan.period_no
+        WITH candidates AS (
+            SELECT demo_today + offset_days AS day, sign(offset_days)::int AS direction
+            FROM generate_series(-100,100) offset_days
+            WHERE offset_days <> 0 AND extract(isodow FROM demo_today + offset_days)=weekday
+              AND demo_today + offset_days NOT BETWEEN winter_start AND winter_end
+        ), ranked AS (
+            SELECT day, direction * row_number() OVER (PARTITION BY direction ORDER BY abs(day-demo_today)) AS n
+            FROM candidates
+        ), dates AS (
+            SELECT n,day,(day+p.start_time) AT TIME ZONE 'Asia/Tokyo' AS start_at,
+                (day+p.end_time) AT TIME ZONE 'Asia/Tokyo' AS end_at
+            FROM ranked JOIN periods p ON p.period_no=plan.period_no WHERE n BETWEEN -6 AND 8
         ), history AS (
-            INSERT INTO lessons (course_id, teacher_id, period_no, lesson_date, starts_at, ends_at,
+            INSERT INTO lessons (course_id, teacher_id, classroom_id, seat_layout_version, period_no, lesson_date, starts_at, ends_at,
                 delivery_mode, execution_status, is_makeup, attendance_state, late_after_at,
                 attendance_base_at, early_leave_before_at, attendance_rule_note, attendance_rule_set_by_user_id,
                 attendance_rule_set_at, finalized_at, finalized_by_user_id)
-            SELECT demo_course, demo_teacher, plan.period_no, day, start_at, end_at,
+            SELECT demo_course, demo_teacher, demo_room, demo_layout, plan.period_no, day, start_at, end_at,
                 'NORMAL', CASE WHEN n<0 THEN 'HELD' ELSE 'PLANNED' END, false,
                 CASE WHEN n<0 THEN 'FINALIZED' ELSE 'NOT_STARTED' END, start_at + interval '5 minutes',
                 CASE WHEN n<0 THEN start_at END, CASE WHEN n<0 THEN start_at + interval '30 minutes' END,
@@ -151,7 +177,7 @@ BEGIN
         INSERT INTO lessons (course_id, teacher_id, classroom_id, seat_layout_version, period_no, lesson_date, starts_at, ends_at,
             delivery_mode, execution_status, is_makeup, attendance_state, late_after_at, attendance_base_at,
             early_leave_before_at, attendance_rule_note, attendance_rule_set_by_user_id, attendance_rule_set_at)
-        VALUES (demo_course, demo_teacher, demo_room, 1, plan.period_no, (plan.starts_at AT TIME ZONE 'Asia/Tokyo')::date,
+        VALUES (demo_course, demo_teacher, demo_room, demo_layout, plan.period_no, (plan.starts_at AT TIME ZONE 'Asia/Tokyo')::date,
             plan.starts_at, plan.ends_at, 'NORMAL', CASE WHEN plan.stage = 'NOT_STARTED' THEN 'PLANNED' ELSE 'HELD' END,
             false, plan.stage, CASE WHEN plan.stage = 'NOT_STARTED' THEN plan.starts_at ELSE plan.base_at + interval '5 minutes' END,
             CASE WHEN plan.stage <> 'NOT_STARTED' THEN plan.base_at END,
@@ -160,11 +186,6 @@ BEGIN
             CASE WHEN plan.stage <> 'NOT_STARTED' THEN demo_teacher_user END,
             CASE WHEN plan.stage <> 'NOT_STARTED' THEN plan.base_at END)
         RETURNING lesson_id INTO demo_lesson;
-        INSERT INTO seat_assignments (lesson_id, student_id, seat_id)
-        SELECT demo_lesson, m.student_id, seat.seat_id
-        FROM class_memberships m JOIN seats seat ON seat.classroom_id = demo_room
-            AND (seat.row_position - 1) * 6 + seat.column_position = m.attendance_no
-        WHERE m.class_id = demo_class;
 
         IF plan.code = 'DEMO-WEB' AND plan.stage = 'CLOSED' THEN
             INSERT INTO attendance_sessions (lesson_id, token_hash, issued_by_user_id, opened_at, expires_at, closed_at)
@@ -198,5 +219,58 @@ BEGIN
             FROM class_memberships WHERE class_id = demo_class;
         END IF;
     END LOOP;
+  FOR item IN SELECT * FROM (VALUES ('DEMO-SPRING-APP','SpringBoot（応用）',1),('DEMO-PRESENT-SKILLS','プレゼンテーション技法',2)) x(code,title,p) LOOP
+    INSERT INTO subjects(subject_code,subject_name,subject_type_id,is_active)
+      SELECT item.code,item.title,subject_type_id,true FROM subject_types WHERE type_name='講義' RETURNING subject_id INTO STRICT demo_subject;
+    INSERT INTO courses(course_code,subject_id,term_id,class_id,teacher_id,planned_total_periods,required_numerator,required_denominator,late_conversion_count,early_conversion_count,is_active)
+      VALUES(item.code,demo_subject,demo_term,demo_class,demo_teacher,15,2,3,3,3,true) RETURNING course_id INTO demo_course;
+    INSERT INTO course_students(course_id,student_id,valid_from,assignment_source)
+      SELECT demo_course,m.student_id,m.valid_from,'CLASS' FROM class_memberships m JOIN students USING(student_id) JOIN users USING(user_id)
+      WHERE m.class_id=demo_class AND m.valid_until IS NULL;
+    FOR meeting IN
+      WITH candidates AS (
+        SELECT demo_today + i AS dt, sign(i) AS direction
+        FROM generate_series(-100,100) i
+        WHERE i<>0 AND extract(isodow FROM demo_today+i) = (weekday % 5) + 1
+          AND demo_today+i NOT BETWEEN winter_start AND winter_end
+      ), ranked AS (
+        SELECT dt, direction * row_number() OVER (PARTITION BY direction ORDER BY abs(dt-demo_today)) AS position
+        FROM candidates
+      )
+      SELECT dt, dt+p.start_time AS start_time, dt+p.end_time AS end_time, row_number() OVER (ORDER BY dt) AS n
+      FROM ranked JOIN periods p ON p.period_no=item.p WHERE position BETWEEN -8 AND 7 LOOP
+      INSERT INTO lessons(course_id,teacher_id,classroom_id,seat_layout_version,period_no,lesson_date,starts_at,ends_at,delivery_mode,
+          execution_status,attendance_state,is_makeup,late_after_at,attendance_base_at,finalized_at,finalized_by_user_id,plan_treatment)
+      VALUES(demo_course,demo_teacher,demo_room,demo_layout,item.p,meeting.dt,meeting.start_time,meeting.end_time,'NORMAL',
+        CASE WHEN meeting.n<=8 THEN 'HELD' ELSE 'PLANNED' END,CASE WHEN meeting.n<=8 THEN 'FINALIZED' ELSE 'NOT_STARTED' END,false,
+        meeting.start_time,CASE WHEN meeting.n<=8 THEN meeting.start_time END,CASE WHEN meeting.n<=8 THEN meeting.end_time END,
+        CASE WHEN meeting.n<=8 THEN demo_teacher_user END,'COUNT') RETURNING lesson_id INTO demo_lesson;
+      IF meeting.n<=8 THEN
+        WITH outcomes AS (SELECT cs.student_id, CASE
+          WHEN login_id='presentation-01' AND item.p=1 THEN 'PRESENT'
+          WHEN login_id='presentation-01' AND item.p=2 AND meeting.n IN (1,2) THEN 'ABSENT'
+          WHEN login_id='presentation-01' AND item.p=2 AND meeting.n IN (3,4) THEN 'LATE'
+          WHEN login_id='presentation-01' AND item.p=2 AND meeting.n=5 THEN 'EARLY'
+          WHEN login_id='presentation-01' THEN 'PRESENT'
+          WHEN (right(login_id,2)::integer+meeting.n+item.p)%17=0 THEN 'APPROVED_ABSENCE'
+          WHEN (right(login_id,2)::integer*item.p+meeting.n)%11=0 THEN 'ABSENT'
+          WHEN (right(login_id,2)::integer+meeting.n)%7=0 THEN 'LATE' ELSE 'PRESENT' END AS result
+          FROM course_students cs JOIN students USING(student_id) JOIN users USING(user_id) WHERE cs.course_id=demo_course)
+        INSERT INTO attendances(lesson_id,student_id,status_code,is_late,is_early_leave,registered_at,left_at,registration_method,updated_at)
+          SELECT demo_lesson,student_id,CASE WHEN result IN ('LATE','EARLY') THEN 'PRESENT' ELSE result END,result='LATE',result='EARLY',
+            CASE WHEN result='LATE' THEN meeting.start_time+interval '10 minutes' WHEN result IN ('PRESENT','EARLY') THEN meeting.start_time END,
+            CASE WHEN result='EARLY' THEN meeting.end_time-interval '15 minutes' END,'MANUAL',meeting.end_time FROM outcomes;
+      END IF;
+    END LOOP;
+  END LOOP;
+    WITH numbered AS (
+        SELECT seat_id,row_number() OVER(ORDER BY row_position,column_position,seat_id) AS n
+        FROM seats WHERE classroom_id=demo_room AND layout_version=demo_layout AND is_active
+    )
+    INSERT INTO seat_assignments(lesson_id,student_id,seat_id)
+    SELECT l.lesson_id,m.student_id,s.seat_id FROM lessons l JOIN courses c USING(course_id)
+    JOIN class_memberships m ON m.class_id=c.class_id JOIN numbered s ON s.n=m.attendance_no
+    WHERE c.class_id=demo_class AND l.classroom_id=demo_room AND l.seat_layout_version=demo_layout;
 END
 $$;
+COMMIT;

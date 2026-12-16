@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 if (-not $env:DB_URL) { $env:DB_URL = 'jdbc:postgresql://localhost:5432/attenda_dev' }
 if (-not $env:DB_USER) { $env:DB_USER = 'attenda_app' }

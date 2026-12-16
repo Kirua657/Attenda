@@ -43,6 +43,8 @@ public class DevelopmentData implements ApplicationRunner {
         long teacher=id("INSERT INTO teachers(user_id,teacher_code,is_active) VALUES (?,'DEV-T1',true) ON CONFLICT(user_id) DO UPDATE SET user_id=excluded.user_id RETURNING teacher_id",teacherUser);
         long other=id("INSERT INTO teachers(user_id,teacher_code,is_active) VALUES (?,'DEV-T2',true) ON CONFLICT(user_id) DO UPDATE SET user_id=excluded.user_id RETURNING teacher_id",otherUser);
         long clazz=id("INSERT INTO classes(academic_year,class_name,grade,is_active) VALUES (?,'検証クラスA',1,true) ON CONFLICT(academic_year,class_name) DO UPDATE SET class_name=excluded.class_name RETURNING class_id",today.getYear());
+        // 検証用 教員A を検証クラスAの担任にする（管理者が別の担任にした場合は上書きしない）
+        jdbc.update("UPDATE classes SET homeroom_teacher_id=? WHERE class_id=? AND homeroom_teacher_id IS NULL",teacher,clazz);
         long term=id("INSERT INTO academic_terms(academic_year,term_name,starts_on,ends_on) VALUES (?,'検証用',?,?) ON CONFLICT(academic_year,term_name) DO UPDATE SET term_name=excluded.term_name RETURNING term_id",today.getYear(),today.withDayOfYear(1),today.withMonth(12).withDayOfMonth(31));
         long type=id("INSERT INTO subject_types(type_name,required_numerator,required_denominator) VALUES ('講義',2,3) ON CONFLICT(type_name) DO UPDATE SET type_name=excluded.type_name RETURNING subject_type_id");
         long subject=id("INSERT INTO subjects(subject_code,subject_name,subject_type_id,is_active) VALUES ('DEV-S1','検証用 出席受付の練習',?,true) ON CONFLICT(subject_code) DO UPDATE SET subject_code=excluded.subject_code RETURNING subject_id",type);
