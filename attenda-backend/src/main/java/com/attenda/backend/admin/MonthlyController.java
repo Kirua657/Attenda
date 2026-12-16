@@ -1,5 +1,6 @@
 package com.attenda.backend.admin;
 
+import com.attenda.backend.notice.SchoolNotices;
 import com.attenda.backend.auth.AuthService;
 import com.attenda.backend.auth.CurrentUser;
 import com.attenda.backend.common.ApiException;
@@ -17,6 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @RestController
 public class MonthlyController {
+    private final SchoolNotices notices;
     record Slot(LocalDate date, int period, String courseId, String teacherId, String roomId, boolean online) {}
     record Draft(int revision, List<Slot> slots) {}
     record Period(int number, LocalTime start, LocalTime end) {}
@@ -25,7 +27,9 @@ public class MonthlyController {
     private final ManagementService management;
     private final JsonMapper json = new JsonMapper();
 
-    public MonthlyController(JdbcTemplate db, AuthService auth, ManagementService management) {
+    public MonthlyController(JdbcTemplate db, AuthService auth, ManagementService management, SchoolNotices notices) {
+        this.notices=notices;
+
         this.db=db;
         this.auth=auth;
         this.management=management;
@@ -182,16 +186,18 @@ public class MonthlyController {
         var slots=read(id,from).slots();
         if(slots.isEmpty()) throw ApiException.bad("公開する下書きがありません。");
         validate(id,from,slots);
+        List<Long> published=new ArrayList<>();
         var times=periods();
         for(var s:slots) {
             var p=times.stream().filter(x->x.number()==s.period()).findFirst().orElseThrow(ApiException::missing);
-            add(user,s,p);
+            published.add(add(user,s,p));
         }
+        notices.published(user.id(),month,published);
         store(id,from,List.of(),user);
         return Map.of("added",slots.size());
     }
 
-    private void add(CurrentUser user,Slot s,Period p) {
+    private long add(CurrentUser user,Slot s,Period p) {
         var start=s.date().atTime(p.start()).atOffset(ZoneOffset.ofHours(9));
         var end=s.date().atTime(p.end()).atOffset(ZoneOffset.ofHours(9));
         String label=s.date()+" "+s.period()+"限　";
@@ -217,7 +223,7 @@ public class MonthlyController {
         data.put("executionStatus","PLANNED");
         data.put("planTreatment","COUNT");
         data.put("isMakeup",false);
-        try { management.save(user,"lessons",null,data); }
+        try { return Input.id(management.save(user,"lessons",null,data).get("id")); }
         catch(ApiException e){
             if ("SLOT_CONFLICT".equals(e.code)) throw e;
             throw new ApiException(e.status,e.code,label+e.getMessage());

@@ -1,0 +1,31 @@
+.month { margin: 0 -9px; }
+.title, .controls { display: flex; align-items: center; justify-content: space-between; }
+.title { padding: 0 5px 10px; }
+.title h1 { margin: 0; font-size: 22px; }
+.title button { padding: 8px 15px; background: white; color: var(--student-teal); border-color: #cedeee; }
+.controls { background: var(--student-gradient); border-radius: 15px 15px 0 0; padding: 4px; }
+.controls button { width: 44px; height: 44px; font-size: 28px; background: transparent; padding: 0; }
+.controls input { width: 160px; background: transparent; color: white; color-scheme: dark; font-weight: 700; border: 0; text-align: center; }
+.month table { background: white; width: 100%; table-layout: fixed; border-spacing: 0; border-collapse: separate; }
+.month th, .month td { padding: 2px; border: 0; border-bottom: 1px solid #e4edf6; font-size: 12px; text-align: center; white-space: normal; }
+.month thead th { position: sticky; top: 0; z-index: 1; height: 36px; color: #155968; background: #def2f1; }
+.month thead th:first-child { width: 44px; }
+.month tbody th { height: 28px; font-variant-numeric: tabular-nums; }
+.month td { color: #687e92; }
+.month td + td { border-left: 1px solid #eff4fa; }
+.month tbody[data-weekday="0"] { color: #b13551; background: #fff6f7; }
+.month tbody[data-weekday="6"] { color: #075abf; background: #f3f9ff; }
+.month tbody[aria-current] th { background: var(--student-teal); color: white; border-radius: 7px; }
+.month td button { display: block; width: 100%; padding: 3px; min-height: 44px; background: #e4efff; color: #174d99; font-size: clamp(11px,3vw,13px); line-height: 1.35; overflow-wrap: anywhere; white-space: normal; }
+.month td button + button { margin-top: 3px; }
+.month td span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.month td button[data-tone="1"] { color: #006657; background: #dcf6ef; }
+.month td button[data-tone="2"] { color: #6242a1; background: #f0ebff; }
+.month td button[data-tone="3"] { color: #874800; background: #fff0d9; }
+.month td button[data-tone="4"] { color: #076078; background: #dcf5ff; }
+.month td button[data-kind="休講"] { color: #a22942; background: #ffe6ec; }
+.month td b { display: block; }
+.month dialog { width: min(340px,90vw); padding: 20px; color: #152f50; border: 0; border-radius: 18px; overflow-wrap: anywhere; }
+.month dialog::backdrop { background: #051d4080; }
+.month dialog p { margin: 6px 0; font-size: 14px; }
+.month dialog button { width: 100%; margin-top: 14px; background: var(--student-teal); }

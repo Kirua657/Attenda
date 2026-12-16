@@ -11,7 +11,7 @@ public final class AttendanceDtos {
         Integer periodNo, OffsetDateTime startsAt, OffsetDateTime endsAt, String attendanceState, String executionStatus,
         String statusCode, boolean isLate, boolean isEarlyLeave,
         OffsetDateTime attendanceBaseAt, OffsetDateTime lateAfterAt, OffsetDateTime absentAfterAt, OffsetDateTime earlyLeaveBeforeAt,
-        String attendanceRuleNote, String ruleSetByName, OffsetDateTime attendanceRuleSetAt, String classroomId, Integer seatLayoutVersion, boolean awaitingTeacher) {}
+        String attendanceRuleNote, String ruleSetByName, OffsetDateTime attendanceRuleSetAt, String classroomId, Integer seatLayoutVersion, boolean awaitingTeacher, boolean makeup) {}
     public record Student(String studentId, String studentNo, String displayName, String attendanceId, String statusCode,
         boolean isLate, boolean isEarlyLeave, OffsetDateTime registeredAt, OffsetDateTime leftAt, int version,
         String remarks, String registrationMethod, Integer attendanceNo, Verification verification) {}

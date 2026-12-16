@@ -1,35 +1,43 @@
+"use client";
+import {useState} from "react";
 import Link from "next/link";
 import styles from "./AdminManager.module.css";
 import board from "./Monthly.module.css";
 import AdminOperations from "./AdminOperations";
 
 const groups = [
-  { title: "授業と履修者", links: [
-    ["courses","授業編成"],["course-students","授業に学生を追加"],["seats","座席を割り当てる"],["subjects","科目"],
-  ] },
-  { title: "学生・教員・クラス", links: [
-    ["students","学生"],["teachers","教員"],["classes","クラス"],["class-memberships","クラス所属・出席番号"],
-  ] },
+  { title:"スケジュール", links:[
+    ["monthly","時間割を作成・編集","月間 公開 Excel"],["lessons","日付ごとの授業を管理","休講 補講 教室変更 代講"],
+    ["calendar-events","学校行事・休暇を設定","休日 祝日"],
+  ]},
+  { title:"授業と履修者", links:[
+    ["courses","授業編成","担当 合同"],["course-students","授業に学生を追加","履修者 登録"],["seats","座席を割り当てる","座席表 配置"],["subjects","科目を管理","授業名"],
+  ]},
+  { title:"学生・教員・クラス", links:[
+    ["students","学生","名簿 生徒 パスワード CSV"],["teachers","教員","名簿 先生 パスワード CSV"],["classes","クラス","学年 学科"],["class-memberships","クラス所属・出席番号","名簿"],
+  ]},
+  { title:"学期・教室などの基本設定", links:[
+    ["academic-terms","学期","年度"],["periods","時限","時間"],["classrooms","教室","座席"],["subject-types","科目区分","実習"],["timetables","曜日別の標準時間割","週間"],
+  ]},
 ];
+const normalize = (s:string)=>s.normalize("NFKC").toLowerCase().trim();
 export default function AdminHomePage() {
+  const [query,setQuery]=useState("");
+  const results=groups.map(group=>({...group,links:group.links.filter(([,label,keywords])=>
+    normalize(query).split(/\s+/).every(word=>normalize([group.title,label,keywords].join(" ")).includes(word))
+  )})).filter(group=>group.links.length);
   return <>
-    <h1>管理ホーム</h1>
-    <section className={board.feature}>
-      <div><h2>月間時間割</h2><p>クラスごとに授業を配置し、教員と履修者に公開します。</p></div>
-      <Link href="/admin/monthly" className="button">時間割を作成・編集 →</Link>
-    </section>
-    <p className={board.sub}><Link href="/admin/calendar-events">学校行事・休暇を設定</Link>　<Link href="/admin/lessons">日付ごとの授業を管理</Link></p>
-    <AdminOperations />
-    <div className={styles.homeGroups}>
-      {groups.map(group=><section key={group.title}><h2>{group.title}</h2>
-        <ul className={styles.homeLinks}>{group.links.map(([path,label])=>
-          <li key={path}><Link href={"/admin/"+path}>{label}<span aria-hidden>→</span></Link></li>)}</ul></section>)}
+    <header className={styles.directoryTitle}>
+      <h1>管理ホーム</h1>
+      <input type="search" aria-label="管理メニューを検索" placeholder="管理メニューを検索　例：名簿、休講" value={query} onChange={e=>setQuery(e.target.value)}/>
+    </header>
+    <div className={styles.directory}>
+      {results.map(group=><section key={group.title}><h2>{group.title}</h2>
+        {group.links.map(([path,label])=>
+          <Link key={path} href={"/admin/"+path}>{label}<span aria-hidden>›</span></Link>)}</section>)}
     </div>
-    <details className={board.settings}>
-      <summary>学期・教室などの基本設定</summary>
-      <ul className={styles.homeLinks}>{[["academic-terms","学期"],["periods","時限"],["classrooms","教室"],["subject-types","科目区分"],["timetables","曜日別の標準時間割"]].map(([path,label])=>
-        <li key={path}><Link href={"/admin/"+path}>{label}<span aria-hidden>→</span></Link></li>)}</ul>
-    </details>
+    {!results.length && <p role="status">該当する管理メニューがありません。 <button className="secondary" onClick={()=>setQuery("")}>検索をクリア</button></p>}
+    <AdminOperations />
     <details className={board.settings}>
       <summary>初めて設定するときの手順</summary>
       <ol>

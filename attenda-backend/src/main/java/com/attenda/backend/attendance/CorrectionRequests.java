@@ -1,5 +1,6 @@
 package com.attenda.backend.attendance;
 
+import com.attenda.backend.notice.SchoolNotices;
 import com.attenda.backend.attendance.AttendanceDtos.*;
 import com.attenda.backend.auth.*;
 import com.attenda.backend.common.*;
@@ -13,12 +14,15 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 public class CorrectionRequests {
+    private final SchoolNotices notices;
     private final AuthService auth;
     private final JdbcTemplate jdbc;
     private final AttendanceService service;
     private final Clock clock;
 
-    public CorrectionRequests(AuthService auth, JdbcTemplate jdbc, AttendanceService service, Clock clock) {
+    public CorrectionRequests(AuthService auth, JdbcTemplate jdbc, AttendanceService service, Clock clock, SchoolNotices notices) {
+        this.notices=notices;
+
         this.auth=auth; this.jdbc=jdbc; this.service=service; this.clock=clock;
     }
 
@@ -97,6 +101,7 @@ public class CorrectionRequests {
         jdbc.update("""
             UPDATE correction_requests SET state=?,response=?,decided_at=?,decided_by=? WHERE request_id=?
             """,decision,response,OffsetDateTime.now(clock),user.id(),id);
+        notices.decided(user.id(),id,decision);
         return result;
     }
 }

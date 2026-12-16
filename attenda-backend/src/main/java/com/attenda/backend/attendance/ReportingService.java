@@ -36,7 +36,7 @@ public class ReportingService {
         List<Map<String,Object>> items;
         if(own){long student=student(u);items=Rows.query(jdbc,"""
             SELECT c.course_id,c.course_code,c.planned_total_periods,c.required_numerator,c.required_denominator,c.is_active,
-              s.subject_name,t.term_name,t.academic_year,cl.class_name,u.display_name teacher_name,cs.valid_from,cs.valid_until
+              s.subject_name,t.term_name,t.academic_year,t.starts_on term_start,t.ends_on term_end,cl.class_name,u.display_name teacher_name,cs.valid_from,cs.valid_until
             FROM courses c JOIN course_students cs ON cs.course_id=c.course_id JOIN subjects s ON s.subject_id=c.subject_id
             JOIN academic_terms t ON t.term_id=c.term_id JOIN classes cl ON cl.class_id=c.class_id JOIN teachers te ON te.teacher_id=c.teacher_id JOIN users u ON u.user_id=te.user_id
             WHERE cs.student_id=? ORDER BY t.starts_on DESC,c.course_code

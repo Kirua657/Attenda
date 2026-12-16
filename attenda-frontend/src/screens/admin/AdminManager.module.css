@@ -31,3 +31,15 @@
 .issued {border:2px solid #e0b24c;background:#fffaf0}
 .issued h2 {font-size:18px;margin:0 0 8px}
 .password {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:15px;letter-spacing:.04em;user-select:all}
+
+.directoryTitle { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+.directoryTitle input { width:min(100%,340px); font-size:14px; }
+.directory { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,max(340px,calc(50% - 10px))),1fr)); gap:18px; margin:24px 0; }
+.directory section { border:1px solid var(--line); border-radius:9px; overflow:hidden; }
+.directory h2 { background:#f6f8fa; padding:11px 16px; font-size:14px; margin:0; }
+.directory a { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 16px; color:var(--ink); border-top:1px solid #eef0f4; text-decoration:none; }
+.directory span { font-size:18px; color:#798595; line-height:1; }
+.directory a:hover { background:#edf9f6; color:var(--accent); }
+.table td:last-child { position:sticky; right:0; background:white; box-shadow:-1px 0 var(--line); }
+.table th:last-child { position:sticky; right:0; z-index:1; }
+@media(max-width:760px){.table :is(th,td):last-child { position:static; }}

@@ -38,7 +38,7 @@ public class AttendanceRepository {
     private Lesson lesson(ResultSet rs, int n) throws SQLException {
         return new Lesson(rs.getString("lesson_id"),rs.getString("course_id"),rs.getString("subject_name"),rs.getString("class_name"),
             rs.getString("classroom_name"),rs.getObject("lesson_date",LocalDate.class),rs.getObject("period_no",Integer.class),date(rs,"starts_at"),date(rs,"ends_at"),
-            rs.getString("attendance_state"),rs.getString("execution_status"),status(rs),rs.getBoolean("is_late"),rs.getBoolean("is_early_leave"), date(rs,"attendance_base_at"),date(rs,"late_after_at"),date(rs,"absent_after_at"),"NOT_STARTED".equals(rs.getString("attendance_state")) ? null : departureBoundary(rs),rs.getString("attendance_rule_note"),rs.getString("rule_set_by_name"),date(rs,"attendance_rule_set_at"),rs.getString("classroom_id"),rs.getObject("seat_layout_version",Integer.class),rs.getBoolean("awaiting_teacher"));
+            rs.getString("attendance_state"),rs.getString("execution_status"),status(rs),rs.getBoolean("is_late"),rs.getBoolean("is_early_leave"), date(rs,"attendance_base_at"),date(rs,"late_after_at"),date(rs,"absent_after_at"),"NOT_STARTED".equals(rs.getString("attendance_state")) ? null : departureBoundary(rs),rs.getString("attendance_rule_note"),rs.getString("rule_set_by_name"),date(rs,"attendance_rule_set_at"),rs.getString("classroom_id"),rs.getObject("seat_layout_version",Integer.class),rs.getBoolean("awaiting_teacher"),rs.getBoolean("is_makeup"));
     }
     List<Lesson> studentLessons(CurrentUser user, LocalDate day) {
         return jdbc.query(SELECT+"""

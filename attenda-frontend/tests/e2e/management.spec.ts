@@ -112,15 +112,15 @@ test("管理から授業と座席を準備し、学生の履歴・集計と教�
     await teacher.getByRole("button", { name: "未登録者を欠課として確定する" }).click();
     await expect(studentARow).toBeVisible();
     const row = teacher.getByRole("row").filter({ hasText: String(f.studentB.studentNo) });await expect(row).toContainText("欠課");await row.getByRole("button", { name: "訂正", exact: true }).click();await teacher.getByLabel("基本区分").selectOption("APPROVED_ABSENCE");await teacher.getByLabel("備考（学生にも表示）", { exact: true }).fill("本人の申請を確認した備考");await teacher.getByLabel("訂正理由").fill("公認欠席の申請を確認");await teacher.getByRole("button", { name: "理由を記録して保存" }).click();await expect(row).toContainText("公認欠席");await row.getByRole("button", { name: "変更履歴", exact: true }).click();await expect(teacher.getByRole("dialog")).toContainText("公認欠席の申請を確認");await teacher.getByRole("button", { name: "閉じる", exact: true }).click();
-    await student.getByRole("link", { name: "対象科目", exact: true }).click();
-    await expect(student.getByRole("heading", { name: "対象科目一覧" })).toBeVisible();
+    await student.getByRole("link", { name: "出席状況", exact: true }).click();
+    await expect(student.getByRole("heading", { name: "出席状況", exact: true })).toBeVisible();
     await student.getByRole("article").filter({ hasText: String(f.subject.subjectName) }).getByRole("link", { name: "出席状況と履歴を見る" }).click();
     await expect(student.getByText("100.0%", { exact: true })).toBeVisible();
     const forecast = student.getByRole("region", { name: "追加欠課の見込み" });
     await expect(forecast).toContainText("0時限");
     await expect(forecast).toContainText("設定された出席基準での見込み");
     await student.getByRole("button", { name: "履歴", exact: true }).click();await expect(student.getByRole("article").first()).toContainText(String(f.subject.subjectName));await expect(student.getByText(String(f.studentB.displayName), { exact: true })).toHaveCount(0);expect(await student.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await teacher.goto("/teacher/history");await teacher.getByRole("combobox", { name: "担当科目", exact: true }).selectOption(f.course.id);await teacher.getByRole("combobox", { name: "集計する学生", exact: true }).selectOption(f.studentA.id);await expect(teacher.getByText("100.0%", { exact: true })).toBeVisible();
+    await teacher.goto("/teacher/history");await teacher.getByRole("button",{name:"科目別集計",exact:true}).click();await teacher.getByRole("combobox", { name: "担当科目", exact: true }).selectOption(f.course.id);await teacher.getByRole("combobox", { name: "集計する学生", exact: true }).selectOption(f.studentA.id);await expect(teacher.getByText("100.0%", { exact: true })).toBeVisible();
     const later = await call(admin.request, "POST", `/api/admin/classrooms/${f.room.id}/layouts`, { rows: 2, columns: 2 });expect(later.layoutVersion).toBe(2);const frozen = await call<SeatView>(admin.request, "GET", `/api/admin/lessons/${f.lesson.id}/seats`);expect(frozen.seats).toHaveLength(2);expect(frozen.lesson.seatLayoutVersion).toBe(1);
     if (process.env.ATTENDA_SCREENSHOTS) { await teacher.screenshot({ path: `${process.env.ATTENDA_SCREENSHOTS}/report-teacher.png`, fullPage: true });await student.screenshot({ path: `${process.env.ATTENDA_SCREENSHOTS}/report-student-360.png`, fullPage: true });await admin.goto("/admin/subjects");await expect(admin.getByRole("heading", {name:"科目管理",exact:true})).toBeVisible();await expect(admin.locator("table")).toBeVisible();await admin.screenshot({ path: `${process.env.ATTENDA_SCREENSHOTS}/admin-subjects.png`, fullPage: true }); }
   } finally { await Promise.allSettled([adminContext.close(),teacherContext.close(),studentContext.close()]); }

@@ -58,3 +58,6 @@
   .scroll {max-height:58vh}
   .tools button {padding:9px}
 }
+
+.palette button[draggable=true], .grid button[draggable=true] { cursor: grab; }
+.grid td[data-drop-target] { background: #e3f5f2; box-shadow: inset 0 0 0 2px #148674; }

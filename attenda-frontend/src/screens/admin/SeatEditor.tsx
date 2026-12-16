@@ -36,7 +36,6 @@ export default function SeatEditor({seats,students,value,change,editable,busy}:P
   const {assigned,excluded}=value;
   const roster=new Map(students.map(s=>[s.studentId,s]));
   const bySeat=new Map(Object.entries(assigned).map(([student,seat])=>[seat,student]));
-  const codes=new Map(seats.map(s=>[s.seatId,s.seatCode]));
   const available=seats.filter(s=>(s.isActive||s.excluded)&&!excluded.includes(s.seatId));
   const unassigned=students.filter(s=>!assigned[s.studentId]);
   const shown=(onlyFree?unassigned:students).filter(s=>
@@ -82,12 +81,13 @@ export default function SeatEditor({seats,students,value,change,editable,busy}:P
   }
   function bulk(random:boolean){
     const people=[...(scope==="all"?students:unassigned)];
+    const columnStep = origin && origin.columnPosition > (columns + 1) / 2 ? -1 : 1;
     const order=[...available].sort((a,b)=>{
       const x=a.columnPosition-b.columnPosition,y=a.rowPosition-b.rowPosition;
       switch(direction){
         case "left":return y||-x;
-        case "down":return x||y;
-        case "up":return x||-y;
+        case "down":return columnStep*x||y;
+        case "up":return columnStep*x||-y;
         default:return y||x;
       }
     });
@@ -117,7 +117,7 @@ export default function SeatEditor({seats,students,value,change,editable,busy}:P
           onClick={()=>record({...value,excluded:[]})}>全席を使用</button>}
       </div>
       <div className={css.row}>
-        <span>開始　<b>{origin?.seatCode??"先頭"}</b></span>
+        <span>開始席　<b>{origin ? "指定済み" : "自動"}</b></span>
         <select aria-label="配置方向" value={direction} onChange={e=>setDirection(e.target.value)}>
           <option value="right">右へ →</option><option value="left">左へ ←</option>
           <option value="down">後ろへ ↓</option><option value="up">前へ ↑</option>
@@ -148,7 +148,7 @@ export default function SeatEditor({seats,students,value,change,editable,busy}:P
             return <button key={id} disabled={busy||!editable} aria-pressed={selected===id}
               draggable={editable&&!busy} onDragStart={e=>{e.dataTransfer.setData(key,id);setMode("move");select(id);tell("")}}
               onDragEnd={()=>setOver("")} onClick={()=>choose(id)}>
-              <span>{numberLabel(student)}</span><b>{student.displayName}</b><small>{codes.get(assigned[id])??"未割当"}</small>
+              <span>{numberLabel(student)}</span><b>{student.displayName}</b>{!assigned[id] && <small>未割当</small>}
             </button>;
           })}
           {!shown.length&&<p>該当者なし</p>}
@@ -163,8 +163,11 @@ export default function SeatEditor({seats,students,value,change,editable,busy}:P
               const id=s.seatId,person=roster.get(bySeat.get(id)??""),off=excluded.includes(id),fixed=!s.isActive&&!s.excluded;
               if(fixed)return <span key={id} aria-label="通路" style={{gridRow:s.rowPosition,gridColumn:s.columnPosition,minHeight:40}}/>;
               const chosen=person&&selected===person.studentId;
+              const isStart=editable&&origin?.seatId===id;
+              const seatLabel=off?"使用しない":person?numberLabel(person)+" "+person.displayName:"空席";
               return <button key={id} style={{gridRow:s.rowPosition,gridColumn:s.columnPosition}}
-                data-seat={s.seatCode} data-tone={off||fixed?"off":person?"taken":"free"}
+                data-seat={s.seatCode} data-tone={off?"off":person?"taken":"free"}
+                aria-label={`前から${s.rowPosition}行目、左から${s.columnPosition}列目、${seatLabel}${isStart?"、開始席":""}`}
                 data-highlight={over===id||chosen?"yes":undefined}
                 disabled={!editable||busy||fixed||(off&&mode!=="exclude")}
                 draggable={editable&&!busy&&!!person&&mode==="move"}
@@ -173,8 +176,8 @@ export default function SeatEditor({seats,students,value,change,editable,busy}:P
                 onDragLeave={()=>setOver("")} onDragEnd={()=>setOver("")}
                 onDrop={e=>{e.preventDefault();setOver("");place(e.dataTransfer.getData(key),id)}}
                 onClick={()=>click(id)}>
-                <small>{s.seatCode}{origin?.seatId===id&&editable?" ・開始":""}</small>
-                <b>{off||fixed?"使用しない":person?numberLabel(person)+" "+person.displayName:"空席"}</b>
+                {isStart && <small>開始席</small>}
+                <b>{seatLabel}</b>
                 {!editable&&person&&<AttendanceBadge value={person.statusCode} late={person.isLate} early={person.isEarlyLeave}/>}
               </button>
             })}

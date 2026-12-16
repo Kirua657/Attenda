@@ -21,14 +21,17 @@ function fieldLabel(field: AdminField) {
   return field.name === "lateConversionCount" ? "遅刻扱いから欠課1時限への換算回数" : field.label;
 }
 
-export function RecordForm({ resource, row, options, onCancel, onSaved }: { resource: AdminResource; row: AdminRow | null; options: Record<string, AdminRow[]>; onCancel: () => void; onSaved: (saved: AdminRow) => void }) {
-  const [values, setValues] = useState<Record<string, Value>>(() => Object.fromEntries(resource.fields.filter(f => !row || !f.createOnly).map(f => {
+export function RecordForm({ resource, row, options, initialValues, onCancel, onSaved }: {
+  resource: AdminResource; row: AdminRow | null; options: Record<string, AdminRow[]>;
+  initialValues?: Record<string, Value>; onCancel: () => void; onSaved: (saved: AdminRow) => void;
+}) {
+  const [originalValues] = useState<Record<string, Value>>(() => Object.fromEntries(resource.fields.filter(f => !row || !f.createOnly).map(f => {
     let v: Value = row?.[f.name] ?? f.defaultValue ?? (f.type === "checkbox" ? false : "");
     if (f.type === "datetime-local" && v) v = localInput(new Date(String(v)), true);
     if (f.name === "studentState" && !v) v = "ENROLLED";
     return [f.name, v];
   })));
-  const initial = useRef({ ...values });
+  const [values, setValues] = useState(() => ({ ...originalValues, ...initialValues }));
   const [review, setReview] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -49,7 +52,7 @@ export function RecordForm({ resource, row, options, onCancel, onSaved }: { reso
     const body: Record<string, Value> = {};
     for (const f of fields) {
       const v = values[f.name];
-      if (row && v === initial.current[f.name]) continue;
+      if (row && v === originalValues[f.name]) continue;
       body[f.name] = f.type === "checkbox" ? Boolean(v) : v === "" || v === undefined || v === null ? null : f.type === "number" ? Number(v) : f.type === "datetime-local" ? fromLocal(String(v)) : v;
     }
     if (row) body.etag = row.etag;
@@ -92,6 +95,7 @@ export default function AdminManager({ resourceName, initialQuery = "" }: { reso
   const fields = meta ? visible ? visible.map(n => meta.fields.find(f => f.name === n)).filter((f): f is AdminField => f !== undefined) : meta.fields.filter(f => !f.createOnly && f.name !== "password").slice(0, 5) : [];
   function cell(row: AdminRow, field: AdminField) {
     const value = textValue(row[field.name]);
+    if (field.name === "studentState") return choiceLabel(value) || "—";
     if (field.reference) return value ? options[field.reference]?.find(option => option.id === value)?.label ?? value : "—";
     if (field.type === "checkbox") return row[field.name] ? "有効" : "無効";
     if (field.type === "datetime-local" && value) return new Date(value).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });

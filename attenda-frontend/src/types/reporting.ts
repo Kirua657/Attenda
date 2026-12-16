@@ -1,5 +1,5 @@
 import type { Lesson, RosterStudent } from "./attendance";
-export interface Course { courseId: string; courseCode: string; subjectName: string; termName: string; academicYear: number; className: string; teacherName?: string; isActive: boolean }
+export interface Course { termStart: string; termEnd: string; courseId: string; courseCode: string; subjectName: string; termName: string; academicYear: number; className: string; teacherName?: string; isActive: boolean }
 export interface Summary {
   courseId: string; subjectName: string; termName: string; displayName: string; studentNo: string;
   plannedTotalPeriods: number; finalizedPeriods: number; effectivePeriods: number; plannedEffectivePeriods: number | null;
