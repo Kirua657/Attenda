@@ -20,7 +20,43 @@ public class ReportingService {
     private static long n(Map<String,Object> r,String k){return Long.parseLong(r.get(k).toString());}
     private static LocalDate day(Map<String,Object> r,String k){return r.get(k)==null?null:LocalDate.parse(r.get(k).toString());}
     private static OffsetDateTime time(Map<String,Object> r,String k){return r.get(k)==null?null:OffsetDateTime.parse(r.get(k).toString());}
-    private static String attendanceStatus(Map<String,Object> row) {
+    /** 遅刻・遅刻扱いの早退は1点（0.1）、欠課は3点（0.3）。9点（0.9）ごとに欠席1日。 */
+    static final int LATE_POINTS=1,ABSENT_POINTS=3,POINTS_PER_DAY=9;
+    /**
+     * 担任向けの出席日数。対象は確定済み（FINALIZED）で休講でない授業。
+     * 欠課（30分未満の早退を含む）は0.3、遅刻と遅刻扱いの早退はそれぞれ0.1、公欠・特別欠席は0。
+     * 合計が0.9に達するごとに欠席1日（端数は渡された期間＝学期の中だけで数える）。
+     * 授業日数＝確定済みの授業があった日数、出席日数＝授業日数−欠席日数。
+     */
+    static Map<String,Object> dayCount(List<Map<String,Object>> lessons){
+        int points=0,absent=0,late=0,early=0,approved=0,present=0,pending=0;Set<String> days=new TreeSet<>();
+        for(Map<String,Object> l:lessons){
+            if("CANCELLED".equals(l.get("executionStatus")))continue;
+            if(!"FINALIZED".equals(l.get("attendanceState"))||l.get("statusCode")==null||"PENDING".equals(l.get("statusCode"))){
+                if(!"NOT_STARTED".equals(l.get("attendanceState")))pending++;
+                continue;
+            }
+            days.add(String.valueOf(l.get("lessonDate")));
+            String status=attendanceStatus(l);
+            switch(status){
+                case "ABSENT"->{absent++;points+=ABSENT_POINTS;}
+                case "PRESENT"->{
+                    present++;
+                    if(Boolean.TRUE.equals(l.get("isLate"))){late++;points+=LATE_POINTS;}
+                    if(Boolean.TRUE.equals(l.get("isEarlyLeave"))){early++;points+=LATE_POINTS;}
+                }
+                default->approved++; // 公認欠席・特別欠席は欠席に数えない
+            }
+        }
+        int absenceDays=points/POINTS_PER_DAY;
+        Map<String,Object> r=new LinkedHashMap<>();
+        r.put("lessonDays",days.size());r.put("absenceDays",absenceDays);r.put("attendanceDays",Math.max(0,days.size()-absenceDays));
+        r.put("points",points);r.put("remainderPoints",points%POINTS_PER_DAY);
+        r.put("countedPeriods",present+absent+approved);r.put("presentPeriods",present);r.put("absentPeriods",absent);
+        r.put("lateCount",late);r.put("earlyLeaveCount",early);r.put("approvedAbsencePeriods",approved);r.put("pendingPeriods",pending);
+        return r;
+    }
+    static String attendanceStatus(Map<String,Object> row) {
         OffsetDateTime start = time(row, "attendanceBaseAt");
         if (start == null) start = time(row, "startsAt");
         return EarlyDeparture.status((String) row.get("statusCode"), Boolean.TRUE.equals(row.get("isEarlyLeave")),
@@ -95,6 +131,55 @@ public class ReportingService {
         List<Map<String,Object>> all=Rows.query(jdbc,"SELECT l.*,a.status_code,a.left_at,COALESCE(a.is_late,false) is_late,COALESCE(a.is_early_leave,false) is_early_leave FROM lessons l LEFT JOIN attendances a ON a.lesson_id=l.lesson_id AND a.student_id=? WHERE l.course_id=? ORDER BY l.starts_at",studentId,courseId);
         boolean forecastEnabled=env.getProperty("ATTENDA_DEVELOPMENT_FORECAST",Boolean.class,true);
         Map<String,Object> result=calculate(c,target,all,OffsetDateTime.now(clock),forecastEnabled);result.put("courseId",Long.toString(courseId));result.put("subjectName",c.get("subjectName"));result.put("termName",c.get("termName"));result.put("studentNo",target.get("studentNo"));result.put("displayName",target.get("displayName"));return result;
+    }
+    /** 出席不足にならずに休める残り時限数（上限−換算欠課）。この値以下＝あと2回以内の欠課で不足、を「要注意」とする（0未満はすでに不足）。 */
+    static final int ALERT_MARGIN=1;
+    /**
+     * 要注意の学生（あと2回以内の欠課で出席不足になる、またはすでに不足）。
+     * 管理者は全授業、教員は担当授業、学生は自分の履修授業が対象。有効な授業編成と、今日時点で履修中の学生だけを見る。
+     * 過去の授業に未確定が残っていても、確定済みの記録で計算する（見込みの状態は forecastState で返す）。
+     */
+    public Map<String,Object> alerts(CurrentUser u){
+        boolean own="STUDENT".equals(u.role());Long self=own?student(u):null;if(!own)teacher(u);
+        LocalDate today=LocalDate.now(clock.withZone(ZoneId.of("Asia/Tokyo")));
+        String filter=own?" AND EXISTS(SELECT 1 FROM course_students x WHERE x.course_id=c.course_id AND x.student_id=?)":u.admin()?"":" AND c.teacher_id=?";
+        Object[] args=own?new Object[]{self}:u.admin()?new Object[]{}:new Object[]{Long.parseLong(u.teacherId())};
+        List<Map<String,Object>> courses=Rows.query(jdbc,"SELECT c.*,s.subject_name,t.term_name,t.starts_on,t.ends_on,cl.class_name FROM courses c JOIN subjects s ON s.subject_id=c.subject_id JOIN academic_terms t ON t.term_id=c.term_id JOIN classes cl ON cl.class_id=c.class_id WHERE c.is_active"+filter+" ORDER BY c.course_code",args);
+        boolean forecastEnabled=env.getProperty("ATTENDA_DEVELOPMENT_FORECAST",Boolean.class,true);OffsetDateTime now=OffsetDateTime.now(clock);
+        List<Map<String,Object>> items=new ArrayList<>();
+        for(Map<String,Object> c:courses){
+            long course=n(c,"courseId");
+            List<Map<String,Object>> targets=Rows.query(jdbc,"""
+                SELECT cs.*,s.student_no,u.display_name FROM course_students cs JOIN students s ON s.student_id=cs.student_id
+                JOIN users u ON u.user_id=s.user_id WHERE cs.course_id=? AND cs.valid_from<=? AND (cs.valid_until IS NULL OR ?<cs.valid_until)
+                """+(own?" AND cs.student_id=?":"")+" ORDER BY s.student_no",own?new Object[]{course,today,today,self}:new Object[]{course,today,today});
+            if(targets.isEmpty())continue;
+            List<Map<String,Object>> lessons=Rows.query(jdbc,"SELECT l.* FROM lessons l WHERE l.course_id=? ORDER BY l.starts_at",course);
+            Map<String,Map<String,Object>> marks=new HashMap<>();
+            for(Map<String,Object> a:Rows.query(jdbc,"SELECT a.lesson_id,a.student_id,a.status_code,a.left_at,a.is_late,a.is_early_leave FROM attendances a JOIN lessons l ON l.lesson_id=a.lesson_id WHERE l.course_id=?"+(own?" AND a.student_id=?":""),own?new Object[]{course,self}:new Object[]{course}))
+                marks.put(a.get("lessonId")+":"+a.get("studentId"),a);
+            for(Map<String,Object> target:targets){
+                List<Map<String,Object>> all=new ArrayList<>();
+                for(Map<String,Object> l:lessons){
+                    Map<String,Object> row=new HashMap<>(l);Map<String,Object> a=marks.get(l.get("lessonId")+":"+target.get("studentId"));
+                    row.put("statusCode",a==null?null:a.get("statusCode"));row.put("leftAt",a==null?null:a.get("leftAt"));
+                    row.put("isLate",a!=null&&Boolean.TRUE.equals(a.get("isLate")));row.put("isEarlyLeave",a!=null&&Boolean.TRUE.equals(a.get("isEarlyLeave")));
+                    all.add(row);
+                }
+                Map<String,Object> r=calculate(c,target,all,now,forecastEnabled);
+                if(r.get("absenceLimit")==null)continue; // 予定時限数が未確定の授業は判定しない
+                int margin=((Number)r.get("absenceLimit")).intValue()-((Number)r.get("convertedAbsentCount")).intValue();
+                if(margin>ALERT_MARGIN)continue;
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("courseId",Long.toString(course));item.put("courseCode",c.get("courseCode"));item.put("subjectName",c.get("subjectName"));item.put("className",c.get("className"));
+                item.put("studentId",target.get("studentId"));item.put("studentNo",target.get("studentNo"));item.put("displayName",target.get("displayName"));
+                item.put("absenceLimit",r.get("absenceLimit"));item.put("convertedAbsentCount",r.get("convertedAbsentCount"));item.put("remainingAbsences",margin);
+                item.put("shortage",margin<0);item.put("currentRate",r.get("currentRate"));item.put("forecastState",r.get("forecastState"));
+                items.add(item);
+            }
+        }
+        items.sort(Comparator.comparingInt((Map<String,Object> x)->(Integer)x.get("remainingAbsences")).thenComparing(x->String.valueOf(x.get("studentNo"))));
+        return Map.of("items",items,"margin",ALERT_MARGIN);
     }
     static Map<String,Object> calculate(Map<String,Object> c,Map<String,Object> target,List<Map<String,Object>> all,OffsetDateTime now,boolean forecastEnabled){
         int planned=(int)n(c,"plannedTotalPeriods"),num=(int)n(c,"requiredNumerator"),den=(int)n(c,"requiredDenominator");

@@ -9,6 +9,7 @@ import { AttendanceBadge, StateBadge } from "@/components/common/StatusBadge";
 import { useAuth } from "@/components/common/AuthProvider";
 import { useLessonClock } from "../teacher/useLessonClock";
 import styles from "@/components/student/StudentUi.module.css";
+import AttendanceAlerts from "@/components/common/AttendanceAlerts";
 
 const dateLabel = new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Tokyo" });
 const lessonClock = new Intl.DateTimeFormat("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" });
@@ -60,6 +61,7 @@ export default function StudentHomePage() {
     <h1>{isToday ? "今日の授業" : "授業一覧"}</h1>
     <p className={styles.date}>{dateLabel.format(new Date(`${date}T00:00:00+09:00`))}</p>
     {user && <p className={styles.greeting}>{user.displayName}さん</p>}
+    <AttendanceAlerts scope="student" />
     {isToday && <section className={styles.hero}>
       <p className={styles.heroLabel}>{receiving.length ? "出席受付中" : "出席登録"}</p>
       {active && <><h2>{active.subjectName}</h2><p className={styles.heroMeta}>{scheduleTime(active)} ／ {active.className}</p></>}

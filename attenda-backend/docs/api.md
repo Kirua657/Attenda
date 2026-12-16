@@ -59,7 +59,7 @@ date省略時は日本時間の今日です。授業の共通項目はフロン�
 
 登録者のIDはセッションから決めます。qrTokenが有効で、授業がOPENかつ本人がその日の対象者であることを確認します。期限はopenedAt <= 現在 < expiresAtです。登録時刻はロック取得後にサーバーのClockから採時します。同じ学生・授業は一度だけ登録できます。
 
-訂正はstatusCode,isLate,isEarlyLeave,leftAt,remarks,reason,versionを送ります。区分はPENDING/PRESENT/ABSENT/APPROVED_ABSENCE/SPECIAL_ABSENCE。FINALIZEDへのPENDING指定は禁止です。早退trueではleftAt必須です。遅刻・早退はPRESENTでのみ設定します。registeredAtキーを含む変更はnullでも400 REGISTERED_AT_IMMUTABLEです。leftAtは基準時刻から授業終了までの確認済み時刻とし、QR由来の場合のみregisteredAt以降も必要です。事後の初回手動登録は操作時刻を保存し、本人の到着・退出の補足はremarksへ記録します。出席更新とattendance_historiesへの変更前後・理由・操作者・日時の追加は同じトランザクションです。
+訂正はstatusCode,isLate,isEarlyLeave,leftAt,remarks,reason,versionを送ります。区分はPENDING/PRESENT/ABSENT/APPROVED_ABSENCE。SPECIAL_ABSENCE（特別欠席）は新しく設定できず、すでに特別欠席の記録を保ったまま直す場合だけ指定できます。学生の申請の種類はCORRECTION/APPROVED_ABSENCEで、以前に出された特別欠席の申請は差し戻しのみです。FINALIZEDへのPENDING指定は禁止です。早退trueではleftAt必須です。遅刻・早退はPRESENTでのみ設定します。registeredAtキーを含む変更はnullでも400 REGISTERED_AT_IMMUTABLEです。leftAtは基準時刻から授業終了までの確認済み時刻とし、QR由来の場合のみregisteredAt以降も必要です。事後の初回手動登録は操作時刻を保存し、本人の到着・退出の補足はremarksへ記録します。出席更新とattendance_historiesへの変更前後・理由・操作者・日時の追加は同じトランザクションです。
 
 ## 共通エラー
 
@@ -118,3 +118,19 @@ RULE_LOCKED、ROSTER_LOCKED、MEMBERSHIP_LOCKED、SEATS_LOCKED、SEAT_DUPLICATE�
 - GET /api/auth/me の passwordChangeRequired が true の間は、本人情報取得、変更、ログアウト以外の業務操作ができません。
 - POST /api/auth/password は currentPassword と newPassword を受け取ります。成功後は全セッションが無効になります。
 - POST /api/admin/users/{id}/reset-password は有効な学生・教員のユーザーID、本文に loginId と管理者本人の currentPassword が必要です。temporaryPassword を返し、期限は発行から24時間です。応答をログに残さないでください。
+
+## 要注意の学生と座席（2026-12-14 追加）
+
+- GET /api/teacher/attendance-alerts：あと2回以内の欠課で出席不足になる学生と、すでに不足している学生。管理者は全授業、教員は担当授業。有効な授業編成と今日時点の履修者が対象で、確定済みの出席で計算します（予定時限数が未確定の授業は除外）。items は courseId,courseCode,subjectName,className,studentId,studentNo,displayName,absenceLimit,convertedAbsentCount,remainingAbsences（上限−換算欠課。0なら次の欠課で不足、負は不足）,shortage,currentRate,forecastState。margin は判定の境目（1）。
+- GET /api/student/attendance-alerts：学生本人の履修授業について同じ内容。
+- PUT /api/teacher/lessons/{id}/seat-assignments：担当教員による開始前の座席割当（管理者用 /api/admin/... と同じ内容）。開始後は SEATS_LOCKED。
+- GET /api/teacher/lessons/{id}/seat-sources：配置をコピーできる授業。教員は自分の担当授業だけ。
+- POST /api/teacher/lessons/{id}/seat-moves：受付開始後の席の移動。studentId,seatId,reason（任意・200文字以内）。出席記録は変えずに席だけを移し、移動先に別の学生がいれば入れ替えます。使わない席にしていた席へ移すとその指定を外します。履歴は座席の取得結果の moves に入ります。開始前は NOT_STARTED（409）。
+
+## 担任クラスの出席（2026-12-16 追加・閲覧のみ）
+
+- 担任は `classes.homeroom_teacher_id`（1クラス1人）。管理者がクラス管理の「担任」で設定します。担任の教員はそのクラスの学生の出席を全科目分見られますが、訂正はできません。管理者は全クラスを見られます。
+- GET /api/teacher/homeroom：classes（教員は自分が担任の有効なクラス、管理者は有効な全クラス）、terms（学期）、defaultTermId（今日を含む学期）。classes が空の教員には画面のメニューを出しません。
+- GET /api/teacher/homeroom/classes/{classId}?termId=：学期中に所属していた学生ごとの出席日数。items は studentId,attendanceNo,studentNo,displayName,studentState と、下の出席日数の項目。担任でないクラスは403、termId なしは400。
+- GET /api/teacher/homeroom/students/{studentId}?termId=：student、term、days（出席日数）、courses（学期の履修科目ごとの集計：確定コマ・出席・欠課・遅刻・早退・公認欠席・換算欠課・欠課の上限・残り・出席率）、lessons（カレンダー用。授業日・時限・科目・statusCode・effectiveStatus（30分未満の早退は ABSENT）・遅刻・早退・確定状態）。学期中にその学生が担任のクラスに所属していなければ403。
+- 出席日数の項目：lessonDays（確定済みの授業があった日数）,absenceDays,attendanceDays（lessonDays−absenceDays）,points（0.1単位の整数）,remainderPoints,absentPeriods,lateCount,earlyLeaveCount,approvedAbsencePeriods,pendingPeriods。計算は出席判定と集計の「担任向けの出席日数」を参照。

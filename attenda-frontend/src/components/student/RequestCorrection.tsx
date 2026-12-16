@@ -28,9 +28,9 @@ export default function RequestCorrection({ row, refresh }: { row: HistoryItem; 
       {row.requestResponse && <p>教員の回答　{row.requestResponse}</p>}
     </div>}
     {row.requestState !== "PENDING" && <details key={row.version}>
-      <summary>公認欠席・特別欠席・訂正を申請する</summary>
+      <summary>公認欠席・訂正を申請する</summary>
       <form onSubmit={submit}>
-        <label>申請の種類<select name="requestKind">{Object.entries(requestLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+        <label>申請の種類<select name="requestKind">{(["CORRECTION", "APPROVED_ABSENCE"] as const).map(key=><option key={key} value={key}>{requestLabels[key]}</option>)}</select></label>
         <label>申請理由<textarea name="reason" rows={3} required maxLength={1000} placeholder="例：当日は出席し、紙の出席簿に記入しました。" /></label>
         <p className="muted">担当教員の確認後に反映されます。不要な個人情報は入力しないでください。</p>
         {error && <p role="alert" className="error">{error}</p>}

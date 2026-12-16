@@ -16,6 +16,9 @@ public class SeatController {
     Object sources(Authentication a,@PathVariable long id){return seats.sources(auth.current(a),id);}
     @GetMapping("/api/teacher/lessons/{id}/seats") Object view(Authentication a,@PathVariable long id){return seats.view(auth.current(a),id);}
     @GetMapping("/api/admin/lessons/{id}/seats") Object adminView(Authentication a,@PathVariable long id){return seats.view(auth.current(a),id);}
+    @PutMapping("/api/teacher/lessons/{id}/seat-assignments") Object teacherAssign(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> body){return seats.assign(auth.current(a),id,body);}
+    @GetMapping("/api/teacher/lessons/{id}/seat-sources") Object teacherSources(Authentication a,@PathVariable long id){return seats.sources(auth.current(a),id);}
+    @PostMapping("/api/teacher/lessons/{id}/seat-moves") Object move(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> body){return seats.move(auth.current(a),id,body);}
     @PutMapping("/api/admin/lessons/{id}/seat-assignments") Object assign(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> body){return seats.assign(auth.current(a),id,body);}
     @GetMapping("/api/admin/classrooms/{id}/layouts") Object layouts(Authentication a,@PathVariable long id){return seats.layouts(auth.current(a),id);}
     @PutMapping("/api/admin/classrooms/{id}/current-layout") Object current(Authentication a,@PathVariable long id,@RequestBody Map<String,Object> body){return seats.setCurrentLayout(auth.current(a),id,body);}

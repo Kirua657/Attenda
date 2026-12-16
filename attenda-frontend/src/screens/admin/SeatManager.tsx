@@ -7,6 +7,7 @@ import { allRows } from "@/lib/admin-api";
 import type { AdminRow, SeatView } from "@/types/reporting";
 import SeatEditor, { type Arrangement } from "./SeatEditor";
 import RoomPicker from "./RoomPicker";
+import TeacherSeatPanel from "@/components/teacher/TeacherSeatPanel";
 import { today } from "@/lib/date";
 import { stateLabels } from "@/components/common/StatusBadge";
 import type { AttendanceState } from "@/types/attendance";
@@ -260,7 +261,11 @@ function Assignment({ lessonId, rooms, layoutRevision, back }: {
           </form>}
       </details>
       <section className={css.assign}>
-        {!editable&&<p className="notice">受付開始後のため、座席は閲覧のみです。</p>}
+        {!editable&&data.lesson.executionStatus!=="CANCELLED"&&seats.length>0&&data.usesSeats!==false&&<details className={css.room}>
+          <summary>当日の席の移動（受付開始後）</summary>
+          <TeacherSeatPanel lessonId={lessonId} onMoved={()=>{setData(null);setReload(v=>v+1)}} />
+        </details>}
+        {!editable&&<p className="notice">受付開始後のため、全体の割当は変更できません。学生が別の席に座ったときは「当日の席の移動」から席だけを移せます。</p>}
         {editable && outdated.length > 0 && <div className="notice">
           <p>対象期間外の学生に割り当てられた座席が{outdated.length}件あります。解除内容を確認して保存してください。</p>
           <button className="secondary" disabled={busy} onClick={() => {

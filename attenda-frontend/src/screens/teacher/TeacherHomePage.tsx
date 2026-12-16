@@ -10,6 +10,7 @@ import { errorMessage } from "@/lib/api";
 import { today } from "@/lib/date";
 import { StateBadge } from "@/components/common/StatusBadge";
 import styles from "./TeacherUi.module.css";
+import AttendanceAlerts from "@/components/common/AttendanceAlerts";
 
 const lessonDate = new Intl.DateTimeFormat("ja-JP", { dateStyle: "full", timeZone: "Asia/Tokyo" });
 const lessonTime = new Intl.DateTimeFormat("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" });
@@ -37,6 +38,7 @@ export default function TeacherHomePage() {
     </dl>}
     <RequestInbox key={version} />
     <UnfinishedLessons version={version} />
+    <AttendanceAlerts scope="teacher" />
     <section className="panel" aria-labelledby="schedule-title">
       <h2 id="schedule-title">{date === today() ? "本日の授業" : "この日の授業"}</h2>
       <div className={`toolbar ${styles.scheduleFilters}`}>

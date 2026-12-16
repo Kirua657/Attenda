@@ -12,6 +12,16 @@ export default function AppShell({ roles, children }: { roles: Role[]; children:
   const { user, loading, error, refresh } = useAuth();
   const router = useRouter(), path = usePathname();
   const [busy, setBusy] = useState(false), [logoutError, setLogoutError] = useState("");
+  // 担任に設定されている教員だけに「担任クラス」を出す（管理者は全クラスを見られる）。
+  const [homeroom, setHomeroom] = useState(false);
+  const staffRole = user?.role === "TEACHER" ? "TEACHER" : user?.role === "ADMIN" ? "ADMIN" : "";
+  useEffect(() => {
+    if (!staffRole || user?.passwordChangeRequired) { setHomeroom(false); return; }
+    if (staffRole === "ADMIN") { setHomeroom(true); return; }
+    const c = new AbortController();
+    api<{ classes: unknown[] }>("/api/teacher/homeroom", { signal: c.signal }).then(r => setHomeroom(r.classes.length > 0)).catch(() => { if (!c.signal.aborted) setHomeroom(false); });
+    return () => c.abort();
+  }, [staffRole, user?.userId, user?.passwordChangeRequired]);
   useEffect(() => { if (!loading && !user && !error) router.replace("/login"); }, [loading, user, error, router]);
   if (loading) return <main className="centered" aria-busy="true">ログイン状態を確認しています…</main>;
   if (error) return <main className="centered"><p role="alert">{error}</p><button onClick={() => void refresh()}>接続を再確認</button></main>;
@@ -20,9 +30,11 @@ export default function AppShell({ roles, children }: { roles: Role[]; children:
   if (!roles.includes(user.role)) return <main className="centered"><h1>この画面は利用できません</h1><Link href={home(user)}>自分のホームへ</Link></main>;
   const links = user.role === "TEACHER" ? [["/teacher", "担当授業"], ["/teacher/history", "出席履歴・集計"]]
     : [["/admin", "管理ホーム"], ["/admin/monthly", "月間時間割"]];
+  if (homeroom) links.push(["/teacher/homeroom", user.role === "TEACHER" ? "担任クラス" : "クラス別出席"]);
   links.push(["/settings", "設定"]);
   function isCurrent(href: string) {
     if (href === "/teacher") return path === href || path.startsWith("/teacher/lessons/");
+    if (href === "/teacher/homeroom") return path.startsWith(href);
     if (href === "/admin") return path === href || (path.startsWith("/admin/") && path !== "/admin/monthly");
     return path === href;
   }

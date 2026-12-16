@@ -30,7 +30,9 @@ public class CorrectionRequests {
         if (!"STUDENT".equals(user.role()) || user.studentId()==null) throw ApiException.forbidden();
         Input.fields(body,"reason","version","requestKind");
         String kind=body.containsKey("requestKind")?Input.text(body,"requestKind",20,true):"CORRECTION";
-        if (!java.util.Set.of("CORRECTION","APPROVED_ABSENCE","SPECIAL_ABSENCE").contains(kind))
+        // 特別欠席の申請は受け付けない（以前に出された申請は教員が差し戻す）
+        if ("SPECIAL_ABSENCE".equals(kind)) throw ApiException.bad("特別欠席の申請は受け付けていません。");
+        if (!java.util.Set.of("CORRECTION","APPROVED_ABSENCE").contains(kind))
             throw ApiException.bad("申請の種類を選んでください。");
         String reason=Input.text(body,"reason",1000,true);
         int version=Input.integer(body,"version",true);
@@ -85,6 +87,8 @@ public class CorrectionRequests {
         long lesson=Input.id(request.get("lessonId"));
         Roster result;
         if ("APPROVED".equals(decision)) {
+            if ("SPECIAL_ABSENCE".equals(request.get("requestKind")))
+                throw ApiException.bad("特別欠席の申請は承認できません。差し戻してください。");
             if (!"CORRECTION".equals(request.get("requestKind")) && !Objects.equals(request.get("requestKind"),body.get("statusCode")))
                 throw ApiException.bad("承認する欠席区分が申請と一致しません。種類が異なるときは差し戻してください。");
             result=service.correct(user, Input.id(request.get("attendanceId")),

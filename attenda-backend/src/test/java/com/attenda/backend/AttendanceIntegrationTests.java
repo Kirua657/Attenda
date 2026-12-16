@@ -453,16 +453,20 @@ class AttendanceIntegrationTests {
         assertEquals(200,teacher.call("POST",requests+"/"+id+"/resolve",Map.of("decision","RETURNED","response","詳細が必要です","version",2),true).statusCode());
         assertEquals(2,roster().path("items").get(0).path("version").asInt());
         assertEquals(200,a.call("GET","/api/student/attendances",null,false).statusCode());
-        assertEquals(200,a.call("POST",target,Map.of("version",2,"requestKind","SPECIAL_ABSENCE","reason","特別欠席の申請"),true).statusCode());
-        var special=node(teacher.call("GET",requests+"?lessonId="+lesson,null,false)).path("items").get(0);
-        assertEquals("SPECIAL_ABSENCE",special.path("requestKind").asText());
-        var approveUrl=requests+"/"+special.path("requestId").asText()+"/resolve";
+        // 特別欠席は廃止：学生は申請できず、教員も新しく特別欠席にはできない
+        assertEquals(400,a.call("POST",target,Map.of("version",2,"requestKind","SPECIAL_ABSENCE","reason","特別欠席の申請"),true).statusCode());
+        assertEquals(200,a.call("POST",target,Map.of("version",2,"requestKind","APPROVED_ABSENCE","reason","公認欠席の申請"),true).statusCode());
+        var absence=node(teacher.call("GET",requests+"?lessonId="+lesson,null,false)).path("items").get(0);
+        assertEquals("APPROVED_ABSENCE",absence.path("requestKind").asText());
+        var approveUrl=requests+"/"+absence.path("requestId").asText()+"/resolve";
         var resolution=new java.util.HashMap<String,Object>(accept);
         resolution.put("version",2);
         assertEquals(400,teacher.call("POST",approveUrl,resolution,true).statusCode());
         resolution.put("statusCode","SPECIAL_ABSENCE");
+        assertEquals(400,teacher.call("POST",approveUrl,resolution,true).statusCode());
+        resolution.put("statusCode","APPROVED_ABSENCE");
         assertEquals(200,teacher.call("POST",approveUrl,resolution,true).statusCode());
-        assertEquals("SPECIAL_ABSENCE",roster().path("items").get(0).path("statusCode").asText());
+        assertEquals("APPROVED_ABSENCE",roster().path("items").get(0).path("statusCode").asText());
     }
 
     @Test void authorizationCsrfAndEligibilityAreEnforced() throws Exception {
@@ -712,11 +716,76 @@ class AttendanceIntegrationTests {
         assertEquals(403,a.call("GET","/api/admin/seat-options?date=2026-10-20",null,false).statusCode());
         admin.call("POST","/api/admin/classrooms/"+classroom+"/layouts",Map.of("rows",2,"columns",2),true);
         assertEquals(2,node(teacher.call("GET",path("seats"),null,false)).path("seats").size());
+        // 担当教員も開始前の座席割当を保存できる
+        var teacherView=node(teacher.call("GET",path("seats"),null,false));
+        var byTeacher=teacher.call("PUT",path("seat-assignments"),Map.of("revision",teacherView.path("revision").asText(),"items",assignment),true);
+        assertEquals(200,byTeacher.statusCode(),byTeacher.body());
+        assertEquals(403,a.call("PUT",path("seat-assignments"),Map.of("revision","x","items",java.util.List.of()),true).statusCode());
         clock.value.set(start.toInstant());
         var opened=teacher.call("POST",path("open"),Map.of("expiresInSeconds",60,"attendanceBaseAt",start.toString(),
             "lateAfterAt",start.plusMinutes(1).toString(),"reason","座席テスト"),true);
         assertEquals(200,opened.statusCode(),opened.body());
         assertEquals(409,admin.call("PUT","/api/admin/lessons/"+lesson+"/seat-assignments",Map.of("items",java.util.List.of()),true).statusCode());assertEquals(403,a.call("GET",path("seats"),null,false).statusCode());
+        assertEquals(409,teacher.call("PUT",path("seat-assignments"),Map.of("revision",teacherView.path("revision").asText(),"items",assignment),true).statusCode());
+        // 開始後は席だけを移せる。移動先に別の学生がいれば入れ替え、出席記録は変わらない
+        String other=view.path("unassigned").get(1).path("studentId").asText();
+        String beforeRoster=node(teacher.call("GET",path("roster"),null,false)).path("items").toString();
+        var moved=teacher.call("POST",path("seat-moves"),Map.of("studentId",other,"seatId",seat,"reason","前の席へ"),true);
+        assertEquals(200,moved.statusCode(),moved.body());
+        var after=node(moved);
+        assertEquals(other,after.path("seats").get(0).path("studentId").asText());
+        assertEquals(2,after.path("moves").size());
+        assertEquals(beforeRoster,node(teacher.call("GET",path("roster"),null,false)).path("items").toString());
+        var back=teacher.call("POST",path("seat-moves"),Map.of("studentId",student,"seatId",spare),true);
+        assertEquals(200,back.statusCode(),back.body());
+        assertFalse(node(back).path("seats").get(1).path("excluded").asBoolean());
+        assertEquals(400,teacher.call("POST",path("seat-moves"),Map.of("studentId",student,"seatId",spare),true).statusCode());
+        assertEquals(403,a.call("POST",path("seat-moves"),Map.of("studentId",student,"seatId",seat),true).statusCode());
+    }
+
+    @Test void attendanceAlertsAreScopedByRole() throws Exception {
+        Client admin=new Client().login("admin-demo");
+        var all=admin.call("GET","/api/teacher/attendance-alerts",null,false);
+        assertEquals(200,all.statusCode(),all.body());
+        assertEquals(1,node(all).path("margin").asInt());
+        assertEquals(200,teacher.call("GET","/api/teacher/attendance-alerts",null,false).statusCode());
+        var own=a.call("GET","/api/student/attendance-alerts",null,false);
+        assertEquals(200,own.statusCode(),own.body());
+        for(var item:node(own).path("items"))assertEquals(node(a.call("GET","/api/auth/me",null,false)).path("studentId").asText(),item.path("studentId").asText());
+        assertEquals(403,a.call("GET","/api/teacher/attendance-alerts",null,false).statusCode());
+    }
+
+    @Test void homeroomTeacherSeesOnlyOwnClassAndCannotChangeIt() throws Exception {
+        long student=Long.parseLong(node(a.call("GET","/api/auth/me",null,false)).path("studentId").asText());
+        long classId=jdbc.queryForObject("SELECT class_id FROM class_memberships WHERE student_id=? ORDER BY valid_from DESC LIMIT 1",Long.class,student);
+        long teacherId=jdbc.queryForObject("SELECT t.teacher_id FROM teachers t JOIN users u ON u.user_id=t.user_id WHERE u.login_id='teacher-demo'",Long.class);
+        long term=jdbc.queryForObject("SELECT term_id FROM academic_terms WHERE starts_on<=DATE '2026-10-20' AND ends_on>=DATE '2026-10-20' ORDER BY starts_on DESC LIMIT 1",Long.class);
+        Long before=jdbc.queryForObject("SELECT homeroom_teacher_id FROM classes WHERE class_id=?",Long.class,classId);
+        Client other=new Client().login("teacher-other");
+        // 担任でない教員にはクラスが出ず、学生の詳細も見られない
+        jdbc.update("UPDATE classes SET homeroom_teacher_id=NULL WHERE class_id=?",classId);
+        try {
+            assertEquals(0,node(teacher.call("GET","/api/teacher/homeroom",null,false)).path("classes").size());
+            assertEquals(403,teacher.call("GET","/api/teacher/homeroom/classes/"+classId+"?termId="+term,null,false).statusCode());
+            assertEquals(403,teacher.call("GET","/api/teacher/homeroom/students/"+student+"?termId="+term,null,false).statusCode());
+            jdbc.update("UPDATE classes SET homeroom_teacher_id=? WHERE class_id=?",teacherId,classId);
+            var overview=teacher.call("GET","/api/teacher/homeroom",null,false);assertEquals(200,overview.statusCode(),overview.body());
+            boolean listed=false;for(JsonNode c:node(overview).path("classes"))listed|=c.path("classId").asText().equals(Long.toString(classId));assertTrue(listed);
+            var summary=teacher.call("GET","/api/teacher/homeroom/classes/"+classId+"?termId="+term,null,false);assertEquals(200,summary.statusCode(),summary.body());
+            boolean found=false;for(JsonNode s:node(summary).path("items"))if(s.path("studentId").asText().equals(Long.toString(student))){found=true;assertTrue(s.has("absenceDays"));assertTrue(s.has("attendanceDays"));}
+            assertTrue(found);
+            var detail=teacher.call("GET","/api/teacher/homeroom/students/"+student+"?termId="+term,null,false);assertEquals(200,detail.statusCode(),detail.body());
+            assertTrue(node(detail).path("days").has("points"));assertTrue(node(detail).path("courses").isArray());assertTrue(node(detail).path("lessons").isArray());
+            // 別の教員・学生は見られない。担任の画面に書き込みのAPIはない
+            assertEquals(403,other.call("GET","/api/teacher/homeroom/classes/"+classId+"?termId="+term,null,false).statusCode());
+            assertEquals(403,other.call("GET","/api/teacher/homeroom/students/"+student+"?termId="+term,null,false).statusCode());
+            assertEquals(403,a.call("GET","/api/teacher/homeroom",null,false).statusCode());
+            assertEquals(400,teacher.call("GET","/api/teacher/homeroom/classes/"+classId,null,false).statusCode());
+            Client admin=new Client().login("admin-demo");
+            assertEquals(200,admin.call("GET","/api/teacher/homeroom/students/"+student+"?termId="+term,null,false).statusCode());
+        } finally {
+            jdbc.update("UPDATE classes SET homeroom_teacher_id=? WHERE class_id=?",before,classId);
+        }
     }
 
     @Test void periodTermAndZeroNumeratorHaveValidCreateAndUpdateContracts() throws Exception {

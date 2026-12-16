@@ -11,6 +11,7 @@ import { AttendanceBadge, StateBadge } from "@/components/common/StatusBadge";
 import QrDisplay from "@/components/teacher/QrDisplay";
 import CorrectionDialog from "@/components/teacher/CorrectionDialog";
 import SeatBoard from "@/components/teacher/SeatBoard";
+import TeacherSeatPanel from "@/components/teacher/TeacherSeatPanel";
 import RequestInbox from "@/components/teacher/RequestInbox";
 import AuditDialog from "@/components/teacher/AuditDialog";
 import VerificationDialog from "@/components/teacher/VerificationDialog";
@@ -269,6 +270,8 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
       <div className="actions roster-options" role="group" aria-label="名簿の表示">
         <button className={view === "roster" ? "compact" : "secondary compact"} aria-pressed={view === "roster"} onClick={() => setView("roster")}>出席番号順一覧</button>
         <button className={view === "seats" ? "compact" : "secondary compact"} aria-pressed={view === "seats"} onClick={() => setView("seats")}>座席表</button>
+        {!cancelled && <button className={view === "seatEdit" ? "compact" : "secondary compact"} aria-pressed={view === "seatEdit"}
+          onClick={() => setView("seatEdit")}>{state === "NOT_STARTED" ? "座席を割り当てる" : "席の移動"}</button>}
         {needsReview > 0 && state !== "CLOSED" && <button className="secondary compact" aria-pressed={reviewOnly && view === "roster"}
           onClick={() => showRoster("review")}>要確認 {needsReview}人</button>}
       </div>
@@ -280,7 +283,8 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
         <label>氏名・学籍番号で絞込み<input value={filter} onChange={e => setFilter(e.target.value)} /></label>
         {(filter || pendingOnly || reviewOnly) && <p>一覧の表示 {shown.length}人 / 全体 {items.length}人</p>}
       </div>}
-      {view === "seats" ? <SeatBoard roster={data} onSelect={student => {
+      {view === "seatEdit" ? <TeacherSeatPanel lessonId={lesson.lessonId} onMoved={() => setRetry(v => v + 1)} /> :
+        view === "seats" ? <SeatBoard roster={data} onSelect={student => {
         if (student.verification?.state === "REVIEW_REQUIRED") setVerification(student);
         else setSelected(student);
       }} disabled={busy} /> :
