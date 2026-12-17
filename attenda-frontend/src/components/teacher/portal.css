@@ -13,16 +13,28 @@
 [data-staff=teacher] .sidebar .brand { padding:0 8px; color:var(--accent); font-size:23px; }
 [data-staff=teacher] .faculty-brand button { padding:0; width:40px; height:40px; background:transparent; color:#526777; }
 [data-staff=teacher] .faculty-brand button:hover { background:var(--highlight); }
-[data-staff=teacher] .faculty-caption { margin:8px 10px 24px; color:var(--muted); font-size:13px; }
-[data-staff=teacher] .sidebar nav { display:grid; gap:6px; }
-[data-staff=teacher] .sidebar nav a { min-height:46px; padding:10px 12px; gap:12px; font-size:15px; border-radius:8px; }
+[data-staff=teacher] .faculty-caption { margin:6px 10px 18px; color:var(--muted); font-size:13px; }
+[data-staff=teacher] .sidebar nav { display:grid; gap:3px; }
+[data-staff=teacher] .sidebar nav a { min-height:40px; padding:7px 12px; gap:10px; font-size:14px; border-radius:8px; }
 [data-staff=teacher] .sidebar svg { height:20px; width:20px; }
 [data-staff=teacher] .sidebar nav a[aria-current] { background:var(--highlight); color:#095960; box-shadow:inset 3px 0 var(--accent); }
-[data-staff=teacher] .staff-account { margin:auto 0 0; padding:16px 6px 0; border-top:1px solid var(--line); font-size:14px; color:var(--ink); }
-[data-staff=teacher] .staff-account { flex-wrap:nowrap; }
-[data-staff=teacher] .staff-account .staff-avatar { flex-shrink:0; }
-[data-staff=teacher] .staff-account button { flex:0 0 44px; height:44px; margin-left:auto; padding:0; }
-[data-staff=teacher] .staff-account button:is(:hover,:focus-visible) { background:#fff0ef; color:#a32f36; }
+[data-staff=teacher] .staff-account { position:relative; margin:auto 0 0; padding-top:10px; border-top:1px solid var(--line); }
+[data-staff] .account-toggle {
+  width:100%; background:white; color:var(--ink); padding:8px; display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto; text-align:left; font-size:14px;
+}
+[data-staff] .account-toggle:is(:hover,[aria-expanded=true]) { background:var(--highlight); filter:none; }
+[data-staff] .account-options {
+  position:absolute; bottom:100%; inset-inline:0; padding:5px; border:1px solid var(--line);
+  border-radius:10px; background:white; box-shadow:0 4px 16px #172b3614;
+}
+[data-staff] .account-options :is(a,button) {
+  display:flex; align-items:center; justify-content:start; width:100%; min-height:40px;
+  gap:10px; padding:7px 10px; text-decoration:none; border-radius:6px; color:var(--ink); font-size:14px;
+}
+[data-staff] .account-options a:hover { background:var(--highlight); }
+[data-staff] .account-options button { color:#a32f36; }
+[data-staff] .account-options button:hover { background:#fff0ef; filter:none; }
 [data-staff=teacher] .faculty-drawer { position:fixed; inset:0 auto 0 0; margin:0; padding:0; border:0; border-radius:0; height:100dvh; max-height:100dvh; width:228px; }
 [data-staff=teacher] .faculty-drawer::backdrop { background:#10283455; }
 [data-staff=teacher] .drawer-toggle { display:none; }
@@ -47,14 +59,14 @@
   [data-staff=teacher] .faculty-rail nav { display:none; }
   [data-staff=teacher] .faculty-rail .faculty-brand { flex-direction:row-reverse; justify-content:flex-end; }
 }
-[data-staff=teacher] .workspace { container-type:inline-size; max-width:1800px; padding:24px clamp(16px,2.4vw,40px) 48px; }
+[data-staff=teacher] .workspace { container-type:inline-size; max-width:1440px; padding:24px clamp(16px,2.4vw,40px) 48px; }
 [data-staff=teacher] h1 { margin:0; font-size:26px; }
 [data-staff=teacher] h2 { font-size:18px; }
-[data-staff=teacher] :is(.panel,.inbox) { border-radius:10px; box-shadow:none; margin:18px 0; }
-[data-staff=teacher] .panel { padding:clamp(14px,1.6vw,24px); }
+[data-staff=teacher] :is(.panel,.inbox) { border-radius:10px; box-shadow:none; margin:16px 0; }
+[data-staff=teacher] .panel { padding:clamp(14px,1.6vw,20px); }
 [data-staff=teacher] .panel .panel { padding:18px 0 0; border:0; border-top:1px solid var(--line); }
 [data-staff=teacher] :where(button,.button,input:not([type=checkbox],[type=radio]),select) {
-  min-height:40px; padding:7px 14px; font-size:14px; border-radius:7px;
+  min-height:38px; padding:6px 14px; font-size:14px; border-radius:7px;
 }
 [data-staff=teacher] :is(input,select,textarea) { min-width:0; max-width:100%; border-color:#c3d0d7; }
 [data-staff=teacher] :focus-visible { outline-color:var(--accent); }
@@ -68,10 +80,12 @@
 [data-staff=teacher] #records thead th { position:sticky; top:0; z-index:1; }
 [data-staff=teacher] #records td:nth-child(2) { white-space:normal; min-width:10rem; overflow-wrap:anywhere; }
 [data-staff=teacher] #records td:last-child a { display:inline-flex; align-items:center; min-height:40px; margin-right:12px; }
-[data-staff=teacher] #records .toolbar { margin:14px 0 18px; }
+[data-staff=teacher] #records .toolbar { margin:16px 0; }
 [data-staff=teacher] .export-tools { background:#f5f8f9; border-radius:8px; padding:12px 16px; }
+[data-staff=teacher] .inbox > summary { padding:12px 16px; font-size:15px; }
+[data-staff=teacher] .inbox > summary .faculty-count { margin-left:8px; display:inline-block; padding:1px 8px; border-radius:12px; background:var(--highlight); color:#095960; font-size:12px; font-weight:700; }
 [data-staff=teacher] .badge { font-size:13px; padding:3px 9px; border-radius:5px; }
-[data-staff=teacher] .faculty-tabs { display:flex; gap:16px; margin:14px 0 18px; border-bottom:1px solid var(--line); }
+[data-staff=teacher] .faculty-tabs { display:flex; gap:16px; margin:16px 0; border-bottom:1px solid var(--line); }
 [data-staff=teacher] .faculty-tabs button { background:transparent; color:var(--muted); border:0; border-bottom:3px solid transparent; border-radius:0; padding:10px 8px; font-size:15px; }
 [data-staff=teacher] .faculty-tabs button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); }
 [data-staff=teacher] .faculty-tabs button:hover { background:var(--highlight); }

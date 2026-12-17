@@ -61,3 +61,53 @@
 
 .palette button[draggable=true], .grid button[draggable=true] { cursor: grab; }
 .grid td[data-drop-target] { background: #e3f5f2; box-shadow: inset 0 0 0 2px #148674; }
+
+.tools { margin:12px 0; }
+.tools .label { display:flex; align-items:center; gap:7px; background:#e6f5ef; color:#096754; padding:4px 10px; }
+.label::before { content:""; width:7px; height:7px; background:currentColor; border-radius:50%; }
+.tools .label[data-draft] { background:#fff3d9; color:#845510; }
+.layout { gap:12px; margin-top:12px; }
+.palette,.grid { border-radius:10px; }
+.palette { padding:12px; gap:8px; }
+.palette .options { max-height:clamp(200px,calc(100dvh - 470px),560px); }
+.options button { padding:7px 10px; border-radius:6px; }
+.options button[aria-pressed=true] { background:#e2f5ee; color:#075e50; border-color:#69bba7; box-shadow:inset 3px 0 #08745f; }
+.palette .info { background:#f4f7f9; padding:8px 10px; font-size:13px; }
+.grid .switches { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:10px 12px; }
+.grid .switches button { width:auto; min-height:32px; border-radius:6px; font-size:13px; padding:5px 9px; color:#43586b; border:1px solid var(--line); text-align:center; }
+.grid .switches button[aria-pressed=true] { background:#086c60; border-color:#086c60; color:white; }
+.grid .switches button:last-child { margin-left:auto; }
+.grid .switches button:hover { border-color:#08745f; }
+.grid details { padding:6px 14px; font-size:13px; }
+.grid .legend { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:7px 14px; border-top:1px solid var(--line); }
+.legend b { font-size:14px; }
+.grid .hint { padding:0; font-size:12px; margin-left:auto; }
+.scroll { max-height:clamp(330px,calc(100dvh - 300px),950px); }
+.grid thead th { background:#f0f5f7; padding:6px 2px; }
+.grid thead th small { margin:0; }
+.grid tbody th { font-size:13px; background:white; }
+.grid .weekend th { background:#eef2f6; }
+.grid tr[aria-current=date] th { background:#096b61; color:white; }
+.grid tr[aria-current=date] td { background:#f2fbf8; }
+.grid tbody td { padding:3px; vertical-align:middle; }
+.slot { display:flex; align-items:center; gap:2px; }
+.slot > div { min-width:0; flex:1; }
+.grid .slot .extra { flex:0 0 24px; height:32px; border-radius:5px; }
+.grid .slot .add { min-height:32px; }
+.grid .slot :is(.draft,.live) { border-radius:5px; margin:1px 0; padding:6px 7px; }
+.grid .slot .live { background:#edf3f9; border-color:#94adc4; }
+.grid .slot .draft { border-color:#148674; }
+.compact .slot :is(.draft,.live) { padding:4px 6px; line-height:1.35; min-height:30px; }
+.compact .slot small { display:none; }
+.compact .slot .add { min-height:28px; }
+.compact thead th small { display:inline; margin-left:6px; }
+@media(min-width:961px) {
+ .palette { position:sticky; top:10px; }
+}
+@media(max-width:960px) {
+ .palette .options { max-height:114px; }
+ .palette .info { padding:5px; }
+ .grid .hint { display:none; }
+}
+
+.slot > div:empty { display:none; }

@@ -26,3 +26,18 @@
   [data-staff=admin] .sidebar nav small { display:none; }
   [data-staff=admin] .sidebar .brand { padding:0; }
 }
+
+@media (min-width:801px) {
+  [data-staff=admin] .sidebar { display:flex; flex-direction:column; height:100dvh; }
+  [data-staff=admin] .sidebar nav { flex:1; min-height:0; overflow:auto; align-content:start; padding-bottom:12px; }
+  [data-staff=admin] .staff-account { flex:none; border-top:1px solid var(--line); padding:12px 4px 0; }
+
+}
+[data-staff=admin] .staff-account { position:relative; --highlight:#e0f2ee; }
+[data-staff=admin] .staff-account button.account-toggle { gap:8px; color:var(--ink); }
+[data-staff=admin] .staff-account .account-options button { color:#a32f36; }
+@media (max-width:800px) {
+  [data-staff=admin] .sidebar { overflow:visible; position:relative; z-index:5; }
+  [data-staff=admin] .sidebar nav { order:1; }
+  [data-staff=admin] .staff-account .account-options { top:100%; bottom:auto; left:auto; width:190px; }
+}

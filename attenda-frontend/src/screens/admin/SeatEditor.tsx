@@ -26,7 +26,7 @@ export default function SeatEditor({seats,students,value,change,editable,busy}:P
   const [mode,setMode]=useState<Mode>("move");
   const [selected,select]=useState("");
   const [start,setStart]=useState("");
-  const [direction,setDirection]=useState("right");
+  const [direction,setDirection]=useState("down");
   const [scope,setScope]=useState("all");
   const [filter,setFilter]=useState("");
   const [onlyFree,setOnlyFree]=useState(false);
@@ -119,8 +119,8 @@ export default function SeatEditor({seats,students,value,change,editable,busy}:P
       <div className={css.row}>
         <span>開始席　<b>{origin ? "指定済み" : "自動"}</b></span>
         <select aria-label="配置方向" value={direction} onChange={e=>setDirection(e.target.value)}>
-          <option value="right">右へ →</option><option value="left">左へ ←</option>
           <option value="down">後ろへ ↓</option><option value="up">前へ ↑</option>
+          <option value="right">右へ →</option><option value="left">左へ ←</option>
         </select>
         <select aria-label="一括配置の対象" value={scope} onChange={e=>setScope(e.target.value)}>
           <option value="all">全員を並べ直す</option><option value="free">未割当だけ</option>

@@ -78,12 +78,126 @@ public class ReportingService {
             WHERE cs.student_id=? ORDER BY t.starts_on DESC,c.course_code
             """,student);
         }else{teacher(u);items=Rows.query(jdbc,"""
-            SELECT c.course_id,c.course_code,c.is_active,s.subject_name,t.term_name,t.academic_year,cl.class_name
+            SELECT c.course_id,c.course_code,c.is_active,s.subject_name,t.term_name,t.academic_year,t.starts_on term_start,t.ends_on term_end,cl.class_name
             FROM courses c JOIN subjects s ON s.subject_id=c.subject_id JOIN academic_terms t ON t.term_id=c.term_id JOIN classes cl ON cl.class_id=c.class_id
             """+(u.admin()?"":" WHERE c.teacher_id=?")+" ORDER BY t.starts_on DESC,c.course_code",u.admin()?new Object[]{}:new Object[]{Long.parseLong(u.teacherId())});}
         return Map.of("items",items);
     }
+    public Object historyStudents(CurrentUser user) {
+        teacher(user);
+        return Map.of("items", Rows.query(jdbc, """
+            SELECT DISTINCT s.student_id,s.student_no,u.display_name
+            FROM lessons l JOIN course_students cs ON cs.course_id=l.course_id
+                AND cs.valid_from<=l.lesson_date AND (cs.valid_until IS NULL OR l.lesson_date<cs.valid_until)
+            JOIN students s USING(student_id) JOIN users u USING(user_id)
+            """ + (user.admin() ? "" : " WHERE l.teacher_id=?") + " ORDER BY s.student_no",
+            user.admin() ? new Object[]{} : new Object[]{Long.parseLong(user.teacherId())}));
+    }
+
+    public Object lessonHistory(CurrentUser user, Long courseId, LocalDate from, LocalDate until, int page) {
+        teacher(user);
+        if (page<1 || (from!=null && until!=null && from.isAfter(until)))
+            throw ApiException.bad("検索期間とページを確認してください。");
+        var args = new ArrayList<Object>();
+        String where = " WHERE true";
+        if (!user.admin()) { where+=" AND l.teacher_id=?"; args.add(Long.parseLong(user.teacherId())); }
+        if (courseId!=null) { course(user,courseId,null); where+=" AND l.course_id=?"; args.add(courseId); }
+        if (from!=null) { where+=" AND l.lesson_date>=?"; args.add(from); }
+        if (until!=null) { where+=" AND l.lesson_date<=?"; args.add(until); }
+        int size=20;
+        Long total=jdbc.queryForObject("SELECT count(*) FROM lessons l"+where,Long.class,args.toArray());
+        args.add(size);
+        args.add((page-1L)*size);
+        // Page lessons before joining students so that a class cannot straddle pages.
+        var rows=Rows.query(jdbc, """
+            WITH selected AS (SELECT l.* FROM lessons l
+            """ + where + """
+                ORDER BY l.lesson_date DESC,l.starts_at DESC,l.lesson_id DESC LIMIT ? OFFSET ?)
+            SELECT l.lesson_id,l.lesson_date,l.period_no,l.starts_at,l.ends_at,l.attendance_base_at,
+                   l.execution_status,l.attendance_state,sub.subject_name,cl.class_name,
+                   cs.student_id,a.status_code,a.is_late,a.is_early_leave,a.left_at
+            FROM selected l JOIN courses c ON c.course_id=l.course_id
+            JOIN subjects sub ON sub.subject_id=c.subject_id JOIN classes cl ON cl.class_id=c.class_id
+            LEFT JOIN course_students cs ON cs.course_id=l.course_id AND cs.valid_from<=l.lesson_date
+              AND (cs.valid_until IS NULL OR l.lesson_date<cs.valid_until)
+            LEFT JOIN attendances a ON a.lesson_id=l.lesson_id AND a.student_id=cs.student_id
+            ORDER BY l.lesson_date DESC,l.starts_at DESC,l.lesson_id DESC
+            """,args.toArray());
+        var items=new LinkedHashMap<Object,Map<String,Object>>();
+        for (var row:rows) {
+            var item=items.computeIfAbsent(row.get("lessonId"),id -> {
+                var result=new LinkedHashMap<String,Object>();
+                for (String key:List.of("lessonId","lessonDate","periodNo","startsAt","subjectName",
+                        "className","executionStatus","attendanceState")) result.put(key,row.get(key));
+                for (String key:List.of("present","late","absent","excused","pending")) result.put(key,0);
+                return result;
+            });
+            if(row.get("studentId")==null || "CANCELLED".equals(row.get("executionStatus"))) continue;
+            String key=switch(Objects.toString(attendanceStatus(row),"")) {
+                case "PRESENT" -> Boolean.TRUE.equals(row.get("isLate")) ? "late" : "present";
+                case "ABSENT" -> "absent";
+                case "APPROVED_ABSENCE","SPECIAL_ABSENCE" -> "excused";
+                default -> "pending";
+            };
+            item.put(key,(int)item.get(key)+1);
+        }
+        return Map.of("items",items.values(),"total",total,"page",page,"pageSize",size);
+    }
+
     public Object rosterForCourse(CurrentUser u,long courseId){course(u,courseId,null);return Map.of("items",Rows.query(jdbc,"SELECT s.student_id,s.student_no,u.display_name FROM course_students cs JOIN students s ON s.student_id=cs.student_id JOIN users u ON u.user_id=s.user_id WHERE cs.course_id=? ORDER BY s.student_no",courseId));}
+    List<Map<String,Object>> registerRows(CurrentUser user, Long lessonId, Long courseId,
+                                          LocalDate from, LocalDate until, Long studentId) {
+        teacher(user);
+        if (from != null && until != null && from.isAfter(until))
+            throw ApiException.bad("授業と検索期間を確認してください。");
+        var args = new ArrayList<Object>();
+        String filter;
+        if (lessonId != null) {
+            filter = "l.lesson_id=?";
+            args.add(lessonId);
+        } else {
+            filter = "true";
+            if (courseId != null) {
+                course(user, courseId, null);
+                filter += " AND l.course_id=?";
+                args.add(courseId);
+            }
+            if (studentId != null) { filter += " AND s.student_id=?"; args.add(studentId); }
+            if (from != null) { filter += " AND l.lesson_date>=?"; args.add(from); }
+            if (until != null) { filter += " AND l.lesson_date<=?"; args.add(until); }
+        }
+        if (!user.admin()) { filter += " AND l.teacher_id=?"; args.add(Long.parseLong(user.teacherId())); }
+        var rows = Rows.query(jdbc, """
+            SELECT l.course_id,l.lesson_id,l.lesson_date,l.period_no,l.starts_at,l.ends_at,l.attendance_base_at,
+                   l.execution_status,l.attendance_state,l.is_makeup,l.makeup_for_lesson_id,l.plan_treatment,
+                   c.course_code,c.planned_total_periods,c.required_numerator,c.required_denominator,
+                   c.late_conversion_count,sub.subject_name,s.student_id,s.student_no,u.display_name,
+                   cm.class_name,cm.attendance_no,cs.valid_from,cs.valid_until,
+                   a.status_code,a.is_late,a.is_early_leave,a.registered_at,a.left_at
+            FROM lessons l JOIN courses c ON c.course_id=l.course_id JOIN subjects sub ON sub.subject_id=c.subject_id
+            JOIN course_students cs ON cs.course_id=l.course_id AND cs.valid_from<=l.lesson_date
+              AND (cs.valid_until IS NULL OR l.lesson_date<cs.valid_until)
+            JOIN students s ON s.student_id=cs.student_id JOIN users u ON u.user_id=s.user_id
+            LEFT JOIN attendances a ON a.lesson_id=l.lesson_id AND a.student_id=s.student_id
+            LEFT JOIN LATERAL (
+                SELECT cl.class_name,m.attendance_no FROM class_memberships m JOIN classes cl ON cl.class_id=m.class_id
+                WHERE m.student_id=s.student_id AND m.valid_from<=l.lesson_date
+                  AND (m.valid_until IS NULL OR l.lesson_date<m.valid_until)
+                ORDER BY m.valid_from DESC,m.membership_id DESC LIMIT 1
+            ) cm ON true
+            WHERE
+            """ + filter + " ORDER BY l.lesson_date,l.starts_at,l.lesson_id,s.student_no LIMIT 30001", args.toArray());
+        if (rows.isEmpty()) throw ApiException.missing();
+        if (rows.size()>30000) throw ApiException.bad("3万件以内になるように期間を絞り込んでください。");
+        rows.forEach(row -> row.put("statusCode", attendanceStatus(row)));
+        return rows;
+    }
+
+    Map<String,Object> registerTotals(List<Map<String,Object>> studentRows) {
+        var first = studentRows.getFirst();
+        return calculate(first, first, studentRows, OffsetDateTime.now(clock), false);
+    }
+
     public Map<String,Object> history(CurrentUser u,boolean own,Long courseId,Long studentId,LocalDate from,LocalDate until,int page,int pageSize){
         if(own)studentId=student(u);else teacher(u);
         if(from!=null&&until!=null&&from.isAfter(until))throw ApiException.bad("検索期間を確認してください。");

@@ -64,7 +64,7 @@ export default function AppShell({ roles, children }: { roles: Role[]; children:
       <StudentShell path={path} busy={busy} error={logoutError} onLogout={() => void logout()}>{children}</StudentShell>
     </StudentPreferences>;
   }
-  const logoutButton = <button className="secondary compact" onClick={() => void logout()} disabled={busy}>ログアウト</button>;
+  const logoutButton = <button className="secondary compact" onClick={() => void logout()} disabled={busy}><StaffIcon name="logout"/>ログアウト</button>;
   const inSettings = teacher && path === "/settings";
   const navigation = (
       <nav aria-label="メインメニュー">
@@ -74,28 +74,53 @@ export default function AppShell({ roles, children }: { roles: Role[]; children:
           aria-current={isCurrent(href) ? path === href ? "page" : "location" : undefined}><StaffIcon name={icon} />{teacher ? <span>{label}</span> : label}</Link></div>)}
       </nav>
   );
-  const account = <div className="staff-account">
-    <span className="staff-avatar" aria-hidden>{user.displayName.slice(0,1)}</span><span>{user.displayName}</span>
-    {!inSettings && (teacher ?
-      <button type="button" className="secondary compact" title="ログアウト" aria-label="ログアウト"
-        disabled={busy} onClick={() => void logout()}><StaffIcon name="logout" /></button> : logoutButton)}
-  </div>;
+  const account = <StaffAccount name={user.displayName} logout={logoutButton} />;
   return <div className="app-layout" data-staff={teacher ? "teacher" : "admin"}>
     {teacher ? <TeacherSidebar account={account}>{navigation}</TeacherSidebar> :
       <aside className="sidebar">
         <Link className="brand" href={home(user)}>Attenda</Link>
         {navigation}
+        {account}
       </aside>}
     <div className="staff-body">
-      {!teacher && <header className="staff-header">
-        <span className="staff-portal">管理者ポータル</span>
-        {account}
-      </header>}
       <main className="workspace">
         {logoutError && <p className="error" role="alert">{logoutError}</p>}
         {inSettings ? <TeacherLogout.Provider value={logoutButton}>{children}</TeacherLogout.Provider> : children}
       </main>
     </div>
+  </div>;
+}
+
+function StaffAccount({name,logout}:{name:string;logout:ReactNode}) {
+  const root=useRef<HTMLDivElement>(null);
+  const toggle=useRef<HTMLButtonElement>(null);
+  const [open,setOpen]=useState(false);
+  useEffect(()=>{
+    if(!open) return;
+    function dismiss(event:PointerEvent) {
+      if(event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+    }
+    document.addEventListener("pointerdown",dismiss);
+    return ()=>document.removeEventListener("pointerdown",dismiss);
+  },[open]);
+  return <div className="staff-account" ref={root}
+    onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOpen(false);}}
+    onKeyDown={e=>{
+      if(open && e.key==="Escape"){
+        e.preventDefault();
+        setOpen(false);
+        toggle.current?.focus();
+      }
+    }}>
+    <button className="account-toggle" ref={toggle} type="button" aria-label={name+" のアカウント"}
+      aria-expanded={open} onClick={()=>setOpen(!open)}>
+      <span className="staff-avatar" aria-hidden>{name.slice(0,1)}</span>
+      <span>{name}</span><StaffIcon name="expand"/>
+    </button>
+    {open && <div className="account-options">
+      <Link href="/settings" onClick={()=>setOpen(false)}><StaffIcon name="settings"/>アカウント設定</Link>
+      {logout}
+    </div>}
   </div>;
 }
 
@@ -129,6 +154,7 @@ function TeacherSidebar({account,children}:{account:ReactNode; children:ReactNod
 }
 
 const paths:Record<string,string> = {
+  expand:"M7 10l5-5 5 5M7 14l5 5 5-5",
   logout:"M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M10 12h11m-5-5 5 5-5 5",
   panel:"M3 4h18v16H3zM10 4v16", menu:"M3 6h18M3 12h18M3 18h18", close:"M5 5l14 14M5 19 19 5",
   calendar:"M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2",

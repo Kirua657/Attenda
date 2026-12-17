@@ -39,7 +39,7 @@ BEGIN
             ('DEMO-WEB','DEMO-DB','DEMO-NET','DEMO-SPRING-APP','DEMO-PRESENT-SKILLS')) <> 5 THEN
             RAISE EXCEPTION 'Older presentation fixtures exist. Use a new empty attenda_presentation_<digits> database.';
         END IF;
-        RAISE NOTICE 'Five presentation courses already exist. Keeping current data.';
+        RAISE NOTICE 'Base courses already exist. Keeping attendance records.';
         RETURN;
     END IF;
 
@@ -273,4 +273,5 @@ BEGIN
     WHERE c.class_id=demo_class AND l.classroom_id=demo_room AND l.seat_layout_version=demo_layout;
 END
 $$;
+\ir presentation-samples.sql
 COMMIT;

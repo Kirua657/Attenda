@@ -13,7 +13,7 @@ import { StateBadge } from "@/components/common/StatusBadge";
 import styles from "./TeacherUi.module.css";
 import AttendanceAlerts from "@/components/common/AttendanceAlerts";
 
-const lessonDate = new Intl.DateTimeFormat("ja-JP", { dateStyle: "full", timeZone: "Asia/Tokyo" });
+const lessonDate = new Intl.DateTimeFormat("ja-JP", { year:"numeric", month:"long", timeZone: "Asia/Tokyo" });
 const lessonTime = new Intl.DateTimeFormat("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" });
 export default function TeacherHomePage() {
   const [date, setDate] = useState(today), [items, setItems] = useState<Lesson[]>([]), [error, setError] = useState("");
@@ -45,7 +45,7 @@ export default function TeacherHomePage() {
   }
   return <>
     <div className={styles.homeTitle}>
-      <div><h1>担当授業</h1><p>{lessonDate.format(new Date(date+"T12:00:00+09:00"))}</p></div>
+      <h1>担当授業</h1>
       <div className={styles.dateActions}>
         {inbox.unread>0 && <Link className={styles.noticeLink} href="/notices">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -53,6 +53,11 @@ export default function TeacherHomePage() {
         </svg>
         お知らせ <b>未読 {inbox.unread}</b>
       </Link>}
+      </div>
+    </div>
+    <div className={styles.calendarHead}>
+      <h2 aria-live="polite">{lessonDate.format(selected)}</h2>
+      <div className={styles.dateActions}>
         <button className="secondary" onClick={()=>chooseDate(today())}>今日</button>
         <input type="date" aria-label="表示日" required value={date} min="0002-01-01" max="9998-12-31" onChange={e=>{if(e.currentTarget.validity.valid) chooseDate(e.target.value);}} />
       </div>
@@ -68,7 +73,7 @@ export default function TeacherHomePage() {
       })}
       <button aria-label="次の週" disabled={date>"9998-12-24"} onClick={()=>chooseDate(offset(7))}>›</button>
     </nav>
-    <section className="panel" aria-labelledby="schedule-title">
+    <section aria-labelledby="schedule-title">
       <div className={styles.scheduleBar}>
         <h2 id="schedule-title">{date === today() ? "本日の授業" : "この日の授業"}</h2>
         <div className={styles.scheduleFilters}>
@@ -96,7 +101,7 @@ export default function TeacherHomePage() {
                   Date.parse(item.endsAt)<=now ? "授業終了" : item===focus ? "次の授業" : "授業前"}
               </span>
               <div className={styles.reception}>
-                {item.executionStatus==="CANCELLED" ? "対象外" : item.attendanceState==="NOT_STARTED" ?
+                {item.executionStatus==="CANCELLED" ? <span className="badge">対象外</span> : item.attendanceState==="NOT_STARTED" ?
                   <span className="badge">{Date.parse(item.endsAt)<=now?"未受付":"受付前"}</span> : <StateBadge value={item.attendanceState} />}
               </div>
               <Link className={`button ${item===focus || item.attendanceState === "OPEN" ? "" : "secondary"}`} href={`/teacher/lessons/${item.lessonId}`}>

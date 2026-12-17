@@ -39,10 +39,8 @@ final class SchoolTimetable {
             String teacher=lookup((List<Map<String,Object>>)data.get("teachers"),"teacherId",s.teacherId(),"name");
             entries.computeIfAbsent(s.date()+"/"+s.period(),k->new ArrayList<>()).add(new Entry(subject,place,teacher,"下書き "));
         }
-        var labels=new LinkedHashMap<String,String>();
         var teachers=new LinkedHashMap<String,Set<String>>();
         for(var list:entries.values())for(var e:list){
-            labels.computeIfAbsent(e.subject(),s->s.equals("卒業研究")?"卒研":s.length()<=6?s:"科目"+(labels.size()+1));
             teachers.computeIfAbsent(e.subject(),k->new LinkedHashSet<>()).add(e.teacher());
         }
         sheet.paperSize(PaperSize.A4_PAPER);
@@ -50,7 +48,7 @@ final class SchoolTimetable {
         sheet.setFitToPage(true);
         sheet.fitToWidth((short)1);
         sheet.fitToHeight((short)1);
-        int[] widths={7,6,17,11,17,11,13,17,11,17,11};
+        int[] widths={7,6,20,11,20,11,13,20,11,20,11};
         for(int i=0;i<widths.length;i++)sheet.width(i,widths[i]);
         span(sheet,0,0,10,group.get("academicYear")+"年度　"+Objects.toString(group.get("departmentName"),"")
             +"　"+group.get("grade")+"学年　時間割");
@@ -82,9 +80,17 @@ final class SchoolTimetable {
                 if(list==null)continue;
                 occupied=true;
                 var topics=new StringJoiner("\n");var rooms=new StringJoiner("\n");
-                for(var e:list){topics.add(e.prefix()+labels.get(e.subject()));rooms.add(e.place());}
+                int topicLines=0;
+                for(var e:list){
+                    String title=e.prefix()+e.subject();
+                    topics.add(title);
+                    rooms.add(e.place());
+                    // Reserve room for wrapped names as well as simultaneous classes.
+                    int units=title.codePoints().map(cp->cp<128?1:2).sum();
+                    topicLines+=Math.max(1,(units+16)/17);
+                }
                 sheet.value(row,COL[i],topics.toString());sheet.value(row,COL[i]+1,rooms.toString());
-                lines=Math.max(lines,list.size()*2);
+                lines=Math.max(lines,Math.max(list.size()*2,topicLines));
             }
             if(!occupied && !closed.isEmpty())span(sheet,row,2,10,String.join("、",closed));
             String fill=!closed.isEmpty()?"FDEDE8":d.getDayOfWeek().getValue()>5?"D9D9D9":"FFFFFF";
@@ -93,9 +99,9 @@ final class SchoolTimetable {
         }
         int head=row++;
         span(sheet,head,0,1,"略称");span(sheet,head,2,5,"科目名");span(sheet,head,6,8,"使用テキスト");span(sheet,head,9,10,"担当講師");
-        for(var item:labels.entrySet()){
-            span(sheet,row,0,1,item.getValue());span(sheet,row,2,5,item.getKey());span(sheet,row,6,8,"");
-            span(sheet,row,9,10,String.join("、",teachers.get(item.getKey())));
+        for(var item:teachers.entrySet()){
+            span(sheet,row,0,1,item.getKey().equals("卒業研究")?"卒研":"");span(sheet,row,2,5,item.getKey());span(sheet,row,6,8,"");
+            span(sheet,row,9,10,String.join("、",item.getValue()));
             sheet.rowHeight(row++,32);
         }
         sheet.range(head,0,row-1,10).style().wrapText(true).verticalAlignment("center").borderStyle("thin").set();

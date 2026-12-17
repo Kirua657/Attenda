@@ -1,6 +1,7 @@
 "use client";
 import { useLessonClock } from "./useLessonClock";
 import { useAuth } from "@/components/common/AuthProvider";
+import RegisterDownload from "@/components/teacher/RegisterDownload";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { OpenInput, Qr, Roster, RosterStudent } from "@/types/attendance";
@@ -154,17 +155,17 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
   }
   return <>
     <Link className="back-link" href="/teacher">担当授業へ戻る</Link>
-    <header className="page-heading">
+    <header className={styles.lessonHeading}>
       <div>
         <h1>{lesson.subjectName}</h1>
-        <p className="muted">{lesson.lessonDate} ／ {lesson.className} ／ {time(lesson.startsAt)}〜{time(lesson.endsAt)}</p>
+        <p className="muted">{lesson.lessonDate}　{lesson.periodNo ? lesson.periodNo+"限" : "臨時"}　{time(lesson.startsAt).slice(0,5)}〜{time(lesson.endsAt).slice(0,5)}　／　{lesson.className}{lesson.classroomName && "　"+lesson.classroomName}</p>
       </div>
       {cancelled ? <span className="badge">休講</span> : <StateBadge value={lesson.attendanceState} />}
     </header>
     {error && <p role="alert" className="error">{error}</p>}
     {cancelled && <p className="notice">休講のため、出席受付は行いません。</p>}
     {!cancelled && state === "NOT_STARTED" && lesson.lessonDate > today() && <p className="notice">受付は授業当日から開始できます。</p>}
-    {canReceive && !cancelled && state === "NOT_STARTED" && ended && <section className="panel">
+    {canReceive && !cancelled && state === "NOT_STARTED" && ended && <section className={`panel ${styles.startPanel}`}>
       <h2>授業終了後の出席入力</h2>
       <p>QR受付は終了しています。出席簿などの記録をもとに、学生ごとに入力してから確定します。</p>
       <form onSubmit={recordPast}>
@@ -172,7 +173,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
         <button disabled={busy}>事後入力用の名簿を作成</button>
       </form>
     </section>}
-    {canReceive && !cancelled && state === "NOT_STARTED" && !ended && lesson.lessonDate <= today() && <section className="panel">
+    {canReceive && !cancelled && state === "NOT_STARTED" && !ended && lesson.lessonDate <= today() && <section className={`panel ${styles.startPanel}`}>
       <h2>出席受付</h2>
       <p className="muted">時刻は日本時間です。開始後は判定時刻が固定されます。</p>
       <form onSubmit={start}>
@@ -242,9 +243,7 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
       {counts.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}<small>人</small></dd></div>)}
     </dl>}
     <div className={`${styles.workbench} ${state === "OPEN" ? styles.receiving : ""}`}>
-    {state === "OPEN" && needsReview > 0 && <p className="notice" role="status">
-      同じブラウザーで複数の登録がありました。<button className="secondary compact" onClick={() => showRoster("review")}>本人確認待ち {needsReview}人を見る</button>
-    </p>}
+
     {canReceive && state === "OPEN" && <section className={`panel ${styles.qrPanel}`}>
       <h2>受付用QRコード</h2>
       {qr ? <QrDisplay key={qr.qrPayload} qr={qr} /> : <p className="muted">QRを準備しています…</p>}
@@ -262,25 +261,33 @@ export default function TeacherLessonPage({ lessonId }: { lessonId: string }) {
         <button className="secondary" onClick={() => void open({ expiresInSeconds: 20 })} disabled={busy}>QRを再発行</button>
       </div>
     </section>}
-    <section className="panel" id="attendance-roster" aria-labelledby="attendance-roster-heading">
+    <section className={`panel ${styles.roster}`} id="attendance-roster" aria-labelledby="attendance-roster-heading">
       <div className="section-heading">
         <h2 id="attendance-roster-heading" ref={rosterHeading} tabIndex={-1}>出席名簿 <span className="muted">{items.length}人</span></h2>
-        <button className="secondary compact" disabled={busy} onClick={() => setRetry(v => v + 1)}>名簿を更新</button>
+        <div className="actions">
+          {items.length > 0 && !busy && <RegisterDownload single query={`lessonId=${lesson.lessonId}`} />}
+          <button className="secondary compact" disabled={busy} onClick={() => setRetry(v => v + 1)}>名簿を更新</button>
+        </div>
       </div>
-      <div className="actions roster-options" role="group" aria-label="名簿の表示">
-        <button className={view === "roster" ? "compact" : "secondary compact"} aria-pressed={view === "roster"} onClick={() => setView("roster")}>出席番号順一覧</button>
-        <button className={view === "seats" ? "compact" : "secondary compact"} aria-pressed={view === "seats"} onClick={() => setView("seats")}>座席表</button>
-        {!cancelled && <button className={view === "seatEdit" ? "compact" : "secondary compact"} aria-pressed={view === "seatEdit"}
+      <div className={styles.viewBar}>
+      <div className="faculty-tabs" role="group" aria-label="名簿の表示">
+        <button aria-pressed={view === "roster" && rosterFilter==="all"} onClick={() => { setRosterFilter("all"); setView("roster"); }}>出席番号順一覧</button>
+        <button aria-pressed={view === "seats"} onClick={() => setView("seats")}>座席表</button>
+        {!cancelled && <button aria-pressed={view === "seatEdit"}
           onClick={() => setView("seatEdit")}>{state === "NOT_STARTED" ? "座席を割り当てる" : "席の移動"}</button>}
-        {needsReview > 0 && state !== "CLOSED" && <button className="secondary compact" aria-pressed={reviewOnly && view === "roster"}
+        {pending>0 && state!=="NOT_STARTED" && <button aria-pressed={pendingOnly && view==="roster"}
+          onClick={()=>showRoster(pendingOnly && view==="roster"?"all":"pending")}>未登録・未確認 {pending}人</button>}
+        {needsReview > 0 && <button className="secondary compact" aria-pressed={reviewOnly && view === "roster"}
           onClick={() => showRoster("review")}>要確認 {needsReview}人</button>}
       </div>
-      {view === "roster" && <div className="roster-search">
+      {view==="roster" && <input type="search" aria-label="氏名・学籍番号で絞込み" placeholder="氏名・学籍番号で検索" value={filter} onChange={e=>setFilter(e.target.value)}/>}
+      </div>
+      {view === "roster" && <div>
         {(pendingOnly || reviewOnly) && <div className={styles.filterNotice}>
           <strong>{reviewOnly ? "本人確認が必要な学生のみ" : "未登録・未確認のみ"}</strong>
           <button className="secondary compact" onClick={() => showRoster("all")}>全員を表示</button>
         </div>}
-        <label>氏名・学籍番号で絞込み<input value={filter} onChange={e => setFilter(e.target.value)} /></label>
+
         {(filter || pendingOnly || reviewOnly) && <p>一覧の表示 {shown.length}人 / 全体 {items.length}人</p>}
       </div>}
       {view === "seatEdit" ? <TeacherSeatPanel lessonId={lesson.lessonId} onMoved={() => setRetry(v => v + 1)} /> :

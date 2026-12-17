@@ -108,6 +108,15 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
   const selected=visible.find(c=>c.courseId===picked);
   const frequent=Math.min(3,visible.filter(c=>c.uses>0).length);
   const days=dates(month);
+  const [week,setWeek]=useState<number | null>(null);
+  const [compact,setCompact]=useState(true);
+  const weeks:string[][]=[];
+  for(const day of days) {
+    if(!weeks.length || dayOf(day)===1) weeks.push([]);
+    weeks[weeks.length-1].push(day);
+  }
+  const visibleDays=week===null?days:weeks[week];
+  const currentDay=today();
   const [weekday,setWeekday]=useState("1"),[batchPeriod,setBatchPeriod]=useState(String(board.periods[0]?.number??""));
   function addMany(candidates:Slot[]){
     const next=[...slots];
@@ -244,10 +253,10 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
     }catch(e){setError(errorMessage(e))}
     finally{setBusy(false)}
   }
-  const other=board.lessons.filter(l=>!board.periods.some(p=>p.number===l.period));
+  const other=board.lessons.filter(l=>visibleDays.includes(l.date)).filter(l=>!board.periods.some(p=>p.number===l.period));
   function published(l:Lesson){
     const movable = !busy && !dirty && !l.cancelled && l.attendanceState === "NOT_STARTED";
-    return <button key={l.lessonId} className={css.live} onClick={()=>details(undefined,l)}
+    return <button key={l.lessonId} className={css.live} title={[l.subjectName,l.online?"Web":l.room??"教室未定",l.teacher].join(" ／ ")} onClick={()=>details(undefined,l)}
       draggable={movable} onDragStart={event => { if (movable) startDrag(event, { kind: "published", lesson: l }); }}
       onDragEnd={endDrag}>
       {l.cancelled?"休講 ・ ":l.isMakeup?"補講 ・ ":""}{l.subjectName}<small>{l.online?"Web":l.room??"教室未定"} · {l.teacher}</small></button>;
@@ -260,7 +269,7 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
   }
   return <>
     <div className={css.tools}>
-      <span className={css.label}>{dirty?"未保存":slots.length?"下書き保存済み":board.lessons.length?"公開済み":"新規作成"}{slots.length?"　追加 "+slots.length+"件":""}</span>
+      <span className={css.label} data-draft={dirty||slots.length>0||undefined}>{dirty?"未保存":slots.length?"下書き保存済み":board.lessons.length?"公開済み":"新規作成"}{slots.length?"　追加 "+slots.length+"件":""}</span>
       <button className="secondary compact" disabled={busy||!undo.length} onClick={()=>{
         const prev=undo.at(-1)!;setSlots(prev);setUndo(undo.slice(0,-1));setDirty(JSON.stringify(prev)!==JSON.stringify(board.draft.slots));setError("");
       }}>元に戻す</button>
@@ -294,18 +303,31 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
         <Link href="/admin/course-students">履修者を設定 →</Link>
       </aside>
       <section className={css.grid}>
+        <div className={css.switches} role="group" aria-label="時間割の表示範囲">
+          <button type="button" aria-pressed={week===null} onClick={()=>setWeek(null)}>月全体</button>
+          {weeks.map((dates,index)=>{
+            const start=Number(dates[0].slice(-2)), end=Number(dates[dates.length-1].slice(-2));
+            return <button type="button" key={start} aria-pressed={week===index} onClick={()=>setWeek(index)}>
+              {start===end?start:start+"〜"+end}日
+            </button>;
+          })}
+          <button type="button" aria-pressed={compact} onClick={()=>setCompact(!compact)}>コンパクト</button>
+        </div>
         <details><summary>繰り返し入力・前月コピー</summary>
           <label>曜日<select value={weekday} onChange={e=>setWeekday(e.target.value)}>{Array.from("日月火水木金土",(d,i)=><option key={d} value={i}>{d}曜日</option>)}</select></label>
           <label>時限<select value={batchPeriod} onChange={e=>setBatchPeriod(e.target.value)}>{board.periods.map(p=><option key={p.number} value={p.number}>{p.number}限</option>)}</select></label>
           <button disabled={!selected||!batchPeriod} onClick={()=>addMany(days.filter(d=>dayOf(d)===Number(weekday)).map(d=>create(d,Number(batchPeriod))))}>選択科目をこの月の各週に追加</button>
           <button className="secondary" onClick={copyMonth}>前月の公開授業を同じ週・曜日にコピー</button>
         </details>
-        <div className={css.legend}><b>{Number(month.slice(-2))}月</b>　<span>下書き</span>　公開済み {board.lessons.length}件</div>
-        <p className={css.hint}>授業をドラッグして配置・移動できます。{selected ? "「" + selected.subjectName + "」は＋でも配置できます。" : "＋を使う場合は左から授業を選んでください。"}</p>
+        <div className={css.legend}>
+          <b>{Number(month.slice(-2))}月</b> 月全体の公開済み {board.lessons.length}件
+          {slots.length>0 && <span>下書き {slots.length}件</span>}
+          <p className={css.hint}>ドラッグで配置・移動 ／ ＋で選択中の授業を追加</p>
+        </div>
         {!board.periods.length?<Link href="/admin/periods">時限を登録してください</Link>:
-        <div className={css.scroll}><table style={{minWidth:76+board.periods.length*124}}>
+        <div key={week??"month"} className={compact?css.scroll+" "+css.compact:css.scroll}><table style={{minWidth:76+board.periods.length*124}}>
           <thead><tr><th>日付</th>{board.periods.map(p=><th key={p.number}>{p.number}限<small>{p.start.slice(0,5)}〜{p.end.slice(0,5)}</small></th>)}</tr></thead>
-          <tbody>{days.map(day=><tr key={day} className={dayOf(day)%6===0?css.weekend:""}>
+          <tbody>{visibleDays.map(day=><tr key={day} aria-current={day===currentDay?"date":undefined} className={dayOf(day)%6===0?css.weekend:""}>
             <th scope="row">{dayName(day)}{board.events.filter(e=>day>=e.startsOn&&day<=e.endsOn).map(e=><small key={e.eventName+e.startsOn}>{e.eventName}</small>)}</th>
             {board.periods.map(p=>{
               const matches=(s:Slot|Lesson)=>s.date===day&&s.period===p.number;
@@ -323,13 +345,13 @@ function Editor({initial,url,month,busy,setBusy,dirty,setDirty,retry}:Props&{ini
                   setDropTarget(current => current === cell ? "" : current);
                 }}
                 onDrop={event => dropOn(event, day, p)}>
-                {saved.map(published)}
-                {pending.map(s=><button key={s.courseId} className={css.draft} onClick={()=>details(s)}
+                <div className={css.slot}><div>{saved.map(published)}
+                {pending.map(s=><button key={s.courseId} className={css.draft} title={[course(s.courseId)?.subjectName,place(s),teacher(s.teacherId)].join(" ／ ")} onClick={()=>details(s)}
                   draggable={!busy} onDragStart={event => startDrag(event, { kind: "draft", slot: s })} onDragEnd={endDrag}>
                   {course(s.courseId)?.subjectName??"授業を再設定"}<small>{place(s)} · {teacher(s.teacherId)}</small>
-                </button>)}
+                </button>)}</div>
                 <button className={saved.length+pending.length?css.extra:css.add} disabled={!selected}
-                  aria-label={dayName(day)+p.number+"限に追加"} onClick={()=>setError(apply(create(day,p.number)))}>＋</button>
+                  aria-label={dayName(day)+p.number+"限に追加"} onClick={()=>setError(apply(create(day,p.number)))}>＋</button></div>
               </td>;
             })}</tr>)}</tbody>
         </table></div>}
