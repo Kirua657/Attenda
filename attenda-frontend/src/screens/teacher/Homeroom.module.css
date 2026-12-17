@@ -1,0 +1,28 @@
+.pickers { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px 18px; margin:18px 0; }
+.tableWrap { overflow-x:auto; }
+.tableWrap table { min-width:760px; }
+.tableWrap td small { display:block; font-size:12px; }
+.warnRow td { background:#fff7f0; }
+.metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin:18px 0; }
+.metrics > div { background:white; border:1px solid var(--line); border-radius:12px; padding:12px 16px; }
+.metrics dt { font-size:13px; color:var(--muted); font-weight:700; }
+.metrics dd { margin:1px 0 0; font-size:27px; font-weight:800; line-height:1.4; }
+.metrics dd small { margin-left:4px; font-size:13px; font-weight:400; }
+.calendarHead { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px 16px; }
+.calendarHead h2 { margin:0; }
+.monthNav { display:flex; align-items:center; gap:10px; }
+.legend { display:flex; flex-wrap:wrap; gap:8px; list-style:none; padding:0; margin:14px 0; }
+.calendar { display:grid; gap:4px; overflow-x:auto; }
+.weekRow { display:grid; grid-template-columns:repeat(7,minmax(110px,1fr)); gap:4px; }
+.weekday { text-align:center; font-size:12px; font-weight:700; color:var(--muted); }
+.day { min-height:92px; border:1px solid var(--line); border-radius:8px; padding:4px 6px; display:flex; flex-direction:column; gap:3px; background:white; }
+.outside { background:#f5f7fa; }
+.dayNo { font-size:12px; color:var(--muted); font-weight:700; }
+.chip { display:block; font-size:11px; line-height:1.4; border-radius:5px; padding:2px 6px; border-left:4px solid; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.legend .chip { display:inline-block; font-size:12px; }
+.present { background:#e7f3ec; color:#1f5b40; border-color:#2e8b5e; }
+.late { background:#fff3d4; color:#6f5209; border-color:#d9a21b; }
+.absent { background:#fbe5e7; color:#8d2a33; border-color:#c8414e; }
+.approved { background:#e3edfb; color:#1f477d; border-color:#3a72c4; }
+.pending { background:#eef1f5; color:#56677a; border-color:#a7b4c2; }
+.cancelled { background:#f5f5f5; color:#8a8a8a; border-color:#cfcfcf; text-decoration:line-through; }

@@ -4,26 +4,11 @@
   gap:12px;
   margin:18px 0;
 }
-.metrics > div { background:white; border:1px solid var(--line); border-radius:12px; padding:12px 16px; }
+.metrics > div { background:white; border:1px solid var(--line); border-radius:10px; padding:12px 16px; }
 .metrics dt { font-size:13px; color:var(--muted); font-weight:700; }
 .metrics dd { margin:1px 0 0; font-size:27px; font-weight:800; line-height:1.4; }
 .metrics dd small { margin-left:3px; font-size:13px; }
 .filterNotice { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:#f0f6fb; border-radius:8px; padding:8px; margin-bottom:12px; font-size:13px; }
-.scheduleHead, .scheduleRow {
-  display:grid;
-  grid-template-columns:minmax(7rem,1.1fr) minmax(8rem,1.7fr) minmax(3.5rem,.6fr) minmax(4.2rem,.65fr) auto;
-  align-items:center;
-  gap:14px;
-  padding:10px 12px;
-}
-.scheduleHead { background:#f3f7fb; border-radius:8px; color:var(--muted); font-size:13px; font-weight:750; }
-.scheduleRow { border-bottom:1px solid var(--line); }
-.scheduleRow:last-child { border-bottom:0; }
-.scheduleRow h3 { margin:0; font-size:16px; overflow-wrap:anywhere; }
-.scheduleRow :global(.button) { padding:8px 11px; }
-.lessonTime { font-weight:750; }
-.lessonTime span { display:block; color:var(--muted); font-weight:400; font-size:13px; }
-.scheduleFilters { margin:12px 0 18px; }
 .workbench > section { margin:0; }
 .workbench { margin:18px 0; display:grid; gap:16px; }
 .qrPanel { text-align:left; }
@@ -64,18 +49,12 @@
 .finalSummary dd { margin:0; font-weight:750; }
 .finalSummary small { margin-left:2px; }
 .tableActions { display:flex; align-items:center; gap:8px; }
-.reportPicker { max-width:38rem; }
+@media(min-width:780px) {
+  .reportPicker, .reportPicker + label { display:inline-block; width:calc(50% - 10px); vertical-align:top; }
+  .reportPicker { margin-right:20px; }
+}
 @media (min-width:1200px) {
   .receiving { grid-template-columns:minmax(215px, 232px) minmax(0, 1fr); align-items:start; }
-}
-@media (max-width:1010px) {
-  .schedule { display:grid; gap:10px; }
-  .scheduleHead { display:none; }
-  .scheduleRow { grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; border:1px solid var(--line); border-radius:10px; }
-  .scheduleRow:last-child { border-bottom:1px solid var(--line); }
-  .scheduleRow h3 { grid-column:1/-1; grid-row:2; }
-  .lessonTime span { display:inline; margin-left:4px; }
-  .scheduleRow :global(.button) { grid-column:1/-1; justify-self:start; margin-top:5px; }
 }
 @media (max-width:530px) {
   .metrics { gap:7px; grid-template-columns:repeat(3,minmax(0,1fr)); }
@@ -84,4 +63,125 @@
   .phaseCount { padding:9px; }
   .phaseCounts { gap:8px; }
   .scheduleFilters label { min-width:0; }
+}
+
+
+.calendarHead,.homeTitle,.dateActions,.scheduleBar,.scheduleFilters { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.calendarHead,.homeTitle,.scheduleBar { justify-content:space-between; margin-bottom:12px; }
+.calendarHead h2 { margin:0; font-variant-numeric:tabular-nums; }
+.calendarHead { margin-top:16px; }
+.scheduleBar { margin-top:24px; }
+.schedule { background:white; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.dateActions input { width:auto; }
+.noticeLink { display:flex; gap:6px; align-items:center; font-size:14px; text-decoration:none; padding:8px; }
+.noticeLink b { color:#a12a39; }
+.week { display:grid; grid-template-columns:auto repeat(7,minmax(0,1fr)) auto; gap:5px; border:1px solid var(--line); border-radius:10px; background:white; padding:6px; }
+.week button[aria-label] { position:relative; flex-direction:column; gap:2px; line-height:1.5; background:transparent; color:var(--muted); padding:6px; min-height:56px; font-size:13px; }
+.week strong { font-size:19px; line-height:1.3; color:var(--ink); }
+.week button[aria-current] { box-shadow:inset 0 0 0 1px var(--accent); color:var(--accent); }
+.week button[aria-current] strong::after { content:""; display:inline-block; background:currentColor; width:5px; height:5px; border-radius:50%; position:absolute; top:9px; right:calc(50% - 17px); }
+.week button[aria-label]:hover { background:var(--highlight); }
+.week button[aria-pressed=true] { color:white; background:var(--accent); }
+.week button[aria-pressed=true]:hover { background:#0d565b; }
+.week [aria-pressed=true] strong { color:white; }
+.week button:first-child,.week button:last-child { font-size:26px; line-height:1; width:40px; }
+.scheduleBar h2 { margin:0; }
+.scheduleFilters select { width:min(260px,53vw); }
+.scheduleHead,.scheduleRow {
+  display:grid; grid-template-columns: minmax(116px,1fr) minmax(210px,2.2fr) minmax(136px,1.35fr) minmax(88px,.8fr) minmax(90px,.8fr) 148px;
+  gap:10px; align-items:center; padding:9px 18px;
+}
+.scheduleHead { background:#f3f6f8; color:#465b67; font-size:13px; font-weight:700; border-bottom:1px solid var(--line); }
+.scheduleHead span:last-child { text-align:center; }
+.scheduleRow { min-height:62px; line-height:1.5; padding-block:8px; border-bottom:1px solid var(--line); font-size:14px; overflow-wrap:anywhere; }
+.scheduleRow:last-child { border:0; }
+.scheduleRow h3 { font-size:15px; margin:0; }
+.scheduleRow[data-current] { background:#f2f9f8; box-shadow:inset 3px 0 var(--accent); }
+.phase { color:var(--muted); }
+.scheduleRow[data-current] .phase { font-weight:bold; color:#075d61; }
+.lessonTime { font-weight:700; font-variant-numeric:tabular-nums; }
+.lessonTime span { display:block; font-size:13px; color:var(--muted); font-weight:400; }
+.scheduleRow :global(.button) { min-height:38px; padding:6px 10px; }
+.reception :global(.badge) { min-width:74px; text-align:center; font-weight:600; }
+@media(pointer:coarse) {
+  .scheduleRow :global(.button) { min-height:44px; }
+}
+@container(max-width:900px){
+  .scheduleHead { display:none; }
+  .scheduleRow { grid-template-columns:110px minmax(0,1fr) auto 146px; grid-template-areas:"time name phase action" "time room reception action"; gap:6px 14px; padding:16px; }
+  .lessonTime { grid-area:time; }
+  .scheduleRow h3 { grid-area:name; }
+  .scheduleRow > span:global(.muted) { grid-area:room; }
+  .phase { grid-area:phase; text-align:center; }
+  .reception { grid-area:reception; text-align:center; }
+  .scheduleRow :global(.button) { grid-area:action; }
+}
+@container(max-width:640px){
+  .week { gap:1px; padding:4px; }
+  .week button[aria-label] { flex-direction:column; gap:2px; font-size:12px; padding:2px; }
+  .week button:first-child,.week button:last-child { width:26px; font-size:24px; }
+  .week strong { font-size:15px; }
+  .week button[aria-current] strong::after { top:6px; right:2px; }
+  .scheduleRow { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"time phase" "name reception" "room room" "action action"; padding:14px 10px; }
+  .lessonTime span { display:inline; margin-left:5px; }
+  .scheduleFilters { gap:6px; }
+  .scheduleRow > span:global(.muted) br { display:none; }
+}
+
+.historyFilters { display:flex; flex-wrap:wrap; align-items:end; gap:12px; margin-bottom:20px; }
+.historyFilters label, .personPicker { display:grid; gap:5px; min-width:0; font-size:13px; }
+.historyFilters select, .personPicker select { width:100%; min-width:0; max-width:100%; }
+.historyFilters label:first-child { width:min(380px,100%); }
+.historyFilters span { padding-bottom:9px; font-size:13px; }
+.personPicker { max-width:300px; margin-bottom:16px; }
+.lessonHistory :is(td,th):nth-child(n+5) { text-align:center; font-variant-numeric:tabular-nums; }
+.lessonHistory td:nth-child(2) { white-space:normal; min-width:140px; font-weight:600; }
+.lessonHistory td:first-child { white-space:nowrap; }
+
+.lessonHeading { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:10px 0 14px; }
+.lessonHeading p { margin:5px 0 0; font-size:14px; }
+.lessonHeading > div { min-width:0; overflow-wrap:anywhere; }
+.startPanel :is(h2,p) { margin:0; }
+.startPanel :global(.muted) { font-size:13px; }
+.startPanel form { margin-top:12px; }
+.startPanel label { font-size:13px; margin-bottom:8px; }
+.startPanel form > button { margin-top:8px; }
+.startPanel details { font-size:14px; margin-bottom:0; }
+@media(min-width:1050px) {
+ .startPanel form { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:4px 18px; }
+ .startPanel form > button { grid-area:1/2; margin:0 0 8px; }
+ .startPanel details { grid-column:1/-1; }
+}
+.workbench { grid-template-columns:minmax(0,1fr); margin:12px 0; }
+.workbench > section.roster, .workbench > section.qrPanel { margin:0; min-width:0; }
+.roster :global(.section-heading) { gap:8px; }
+.roster h2 span { font-size:14px; }
+.roster :global(.actions) { gap:6px; }
+.roster .viewBar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+.viewBar :global(.faculty-tabs) { margin:0; gap:6px; flex-wrap:wrap; border:0; }
+.viewBar :global(.faculty-tabs) button { padding:6px 10px; min-height:36px; font-size:14px; }
+.viewBar :global(.faculty-tabs) button[aria-pressed=true] { background:#e1f3f1; border-color:transparent; }
+.viewBar input { width:230px; margin-left:auto; }
+.roster thead th { position:sticky; top:0; z-index:1; }
+.roster :global(.table-scroll) { max-height:65vh; }
+.roster :global(.table-scroll) :is(td,th) { font-size:13px; padding:7px 9px; }
+.roster .tableActions { gap:5px; }
+.tableActions button { padding:5px 9px; }
+.finalSummary { margin:12px 0; background:white; padding:10px 16px; border:1px solid var(--line); border-radius:9px; gap:8px 30px; }
+.finalSummary dd { font-size:19px; font-variant-numeric:tabular-nums; }
+.finalSummary dd small { font-size:12px; }
+.finalSummary div:first-child dd { color:#08725d; }
+.phaseCounts { margin:12px 0 0; }
+.phaseCounts + button { margin-top:12px; }
+.phaseCount { background:#f5f9fa; border-radius:7px; padding:10px 14px; }
+.phaseCount.countAttention { background:#fff8e9; }
+.phaseCount dd strong { font-size:24px; }
+@media(min-width:1200px) {
+ .workbench.receiving { grid-template-columns:220px minmax(0,1fr); }
+ .receiving .qrPanel { position:sticky; top:12px; }
+}
+@media(max-width:800px) {
+ .viewBar input { width:100%; }
+ .roster .viewBar { margin:8px 0; }
+ .finalSummary { gap:6px 14px; }
 }

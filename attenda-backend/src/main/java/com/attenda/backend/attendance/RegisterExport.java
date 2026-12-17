@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import org.dhatim.fastexcel.Workbook;
+
 import org.springframework.http.*;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.*;
@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.*;
 public class RegisterExport {
     private final ReportingService reports;
     private final AuthService auth;
-    private static final String[] COLUMNS = {"授業日","時限","授業コード","科目","学生番号","氏名","出席区分","遅刻","早退","初回登録（日本時間）","退出（日本時間）","確定状況","授業ID"};
+    static final String[] COLUMNS = {"授業日","時限","授業コード","科目","学籍番号","氏名","出席区分","遅刻","早退","初回登録（日本時間）","退出（日本時間）","確定状況","授業ID"};
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.of("Asia/Tokyo"));
 
     public RegisterExport(ReportingService reports, AuthService auth) {
@@ -30,34 +30,55 @@ public class RegisterExport {
     @SuppressWarnings("unchecked")
     public ResponseEntity<byte[]> export(Authentication principal, @RequestParam String format,
             @RequestParam(required=false) Long courseId, @RequestParam(required=false) LocalDate from,
-            @RequestParam(required=false) LocalDate until) throws IOException {
+            @RequestParam(required=false) LocalDate until, @RequestParam(required=false) Long studentId) throws IOException {
         var user = auth.current(principal);
         if (!Set.of("csv","xlsx").contains(format)) throw ApiException.bad("形式を確認してください。");
+        if ("xlsx".equals(format)) {
+            var records=reports.registerRows(user,null,courseId,from,until,studentId);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=attenda.xlsx")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(RegisterWorkbook.create(records,false,reports,from,until));
+        }
         List<String[]> rows = new ArrayList<>();
         rows.add(COLUMNS);
         int page = 1;
         while (true) {
-            var data = reports.history(user,false,courseId,null,from,until,page++,200);
+            var data = reports.history(user,false,courseId,studentId,from,until,page++,200);
             long total = ((Number)data.get("total")).longValue();
             if (total > 30000) throw ApiException.bad("3万件以内になるように科目・期間を絞り込んでください。");
             for (var item : (List<Map<String,Object>>)data.get("items")) rows.add(values(item));
             if (rows.size()-1 >= total) break;
         }
-        boolean excel = "xlsx".equals(format);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=attenda."+format)
-            .contentType(MediaType.parseMediaType(excel
-                ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv;charset=UTF-8"))
-            .body(excel ? workbook(rows) : csv(rows));
+            .header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=attenda.csv")
+            .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+            .body(csv(rows));
     }
 
     private static String date(Object value) {
         return value == null ? "" : DATE.format(OffsetDateTime.parse(value.toString()));
     }
 
-    static String[] values(Map<String,Object> r) {
+    @GetMapping("/api/teacher/attendances/register")
+    public ResponseEntity<byte[]> register(Authentication principal,
+            @RequestParam(required=false) Long lessonId, @RequestParam(required=false) Long courseId,
+            @RequestParam(required=false) LocalDate from, @RequestParam(required=false) LocalDate until) throws IOException {
+        if ((lessonId == null) == (courseId == null)) throw ApiException.bad("授業または科目を指定してください。");
+        var rows = reports.registerRows(auth.current(principal), lessonId, courseId, from, until, null);
+        var first = rows.getFirst();
+        String range = lessonId == null ? first.get("lessonDate")+"_"+rows.getLast().get("lessonDate")
+            : first.get("lessonDate")+"_"+RegisterWorkbook.period(first);
+        String name = "出席簿_"+first.get("subjectName")+"_"+first.get("courseCode")+"_"+range+".xlsx";
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .header("X-Register-Name", java.net.URLEncoder.encode(name, StandardCharsets.UTF_8))
+            .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+            .body(RegisterWorkbook.create(rows, lessonId != null, reports, from, until));
+    }
+
+    static String status(Map<String,Object> r) {
         boolean cancelled = "CANCELLED".equals(r.get("executionStatus"));
-        String status = cancelled ? "休講" : switch (Objects.toString(r.get("statusCode"),"")) {
+        return cancelled ? "休講" : switch (Objects.toString(r.get("statusCode"),"")) {
             case "PRESENT" -> "出席";
             case "ABSENT" -> "欠課";
             case "SPECIAL_ABSENCE" -> "特別欠席";
@@ -65,6 +86,11 @@ public class RegisterExport {
             case "PENDING" -> r.get("registeredAt") == null ? "未登録" : "教員確認中";
             default -> "未開始";
         };
+    }
+
+    static String[] values(Map<String,Object> r) {
+        boolean cancelled = "CANCELLED".equals(r.get("executionStatus"));
+        String status = status(r);
         return new String[]{r.get("lessonDate").toString(),Objects.toString(r.get("periodNo"),"臨時"),
             (String)r.get("courseCode"),(String)r.get("subjectName"),(String)r.get("studentNo"),
             (String)r.get("displayName"),status,Boolean.TRUE.equals(r.get("isLate"))?"あり":"",
@@ -84,27 +110,5 @@ public class RegisterExport {
             text.append(line).append("\r\n");
         }
         return text.toString().getBytes(StandardCharsets.UTF_8);
-    }
-
-    static byte[] workbook(List<String[]> rows) throws IOException {
-        var buffer = new ByteArrayOutputStream();
-        try (var workbook = new Workbook(buffer, "Attenda", "1.0")) {
-            var sheet = workbook.newWorksheet("出席簿");
-            int[] widths = {16,10,19,36,21,24,19,10,10,28,28,16,22};
-            for (int c=0;c<widths.length;c++) sheet.width(c,widths[c]);
-            sheet.value(1,0,"出席簿");
-            sheet.value(1,2,(rows.size()-1)+"件");
-            sheet.range(1,0,1,COLUMNS.length-1).style().bold().fontColor("FFFFFF").fillColor("17354C").set();
-            sheet.rowHeight(1,24);
-            for (int i=0;i<rows.size();i++) {
-                var row=rows.get(i);
-                for (int j=0;j<row.length;j++) sheet.value(i+2,j,row[j]);
-            }
-            sheet.range(2,0,2,COLUMNS.length-1).style().bold().fillColor("D6EBEF").set();
-            sheet.rowHeight(2,22);
-            sheet.freezePane(2,3);
-            sheet.setAutoFilter(2,0,rows.size()+1,COLUMNS.length-1);
-        }
-        return buffer.toByteArray();
     }
 }

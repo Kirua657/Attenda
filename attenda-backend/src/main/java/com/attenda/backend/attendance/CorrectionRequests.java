@@ -1,5 +1,6 @@
 package com.attenda.backend.attendance;
 
+import com.attenda.backend.notice.SchoolNotices;
 import com.attenda.backend.attendance.AttendanceDtos.*;
 import com.attenda.backend.auth.*;
 import com.attenda.backend.common.*;
@@ -13,12 +14,15 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 public class CorrectionRequests {
+    private final SchoolNotices notices;
     private final AuthService auth;
     private final JdbcTemplate jdbc;
     private final AttendanceService service;
     private final Clock clock;
 
-    public CorrectionRequests(AuthService auth, JdbcTemplate jdbc, AttendanceService service, Clock clock) {
+    public CorrectionRequests(AuthService auth, JdbcTemplate jdbc, AttendanceService service, Clock clock, SchoolNotices notices) {
+        this.notices=notices;
+
         this.auth=auth; this.jdbc=jdbc; this.service=service; this.clock=clock;
     }
 
@@ -28,7 +32,12 @@ public class CorrectionRequests {
             @PathVariable long id, @RequestBody Map<String,Object> body) {
         var user = auth.current(principal);
         if (!"STUDENT".equals(user.role()) || user.studentId()==null) throw ApiException.forbidden();
-        Input.fields(body,"reason","version");
+        Input.fields(body,"reason","version","requestKind");
+        String kind=body.containsKey("requestKind")?Input.text(body,"requestKind",20,true):"CORRECTION";
+        // 特別欠席の申請は受け付けない（以前に出された申請は教員が差し戻す）
+        if ("SPECIAL_ABSENCE".equals(kind)) throw ApiException.bad("特別欠席の申請は受け付けていません。");
+        if (!java.util.Set.of("CORRECTION","APPROVED_ABSENCE").contains(kind))
+            throw ApiException.bad("申請の種類を選んでください。");
         String reason=Input.text(body,"reason",1000,true);
         int version=Input.integer(body,"version",true);
         var row=Rows.one(jdbc,"""
@@ -38,9 +47,9 @@ public class CorrectionRequests {
         if (!"FINALIZED".equals(row.get("attendanceState")) || ((Number)row.get("version")).intValue()!=version)
             throw ApiException.conflict("STALE_VERSION","最新の確定記録を確認してから申請してください。");
         int saved=jdbc.update("""
-            INSERT INTO correction_requests(attendance_id,submitted_by,submitted_at,reason,original_version)
-            VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING
-            """,id,user.id(),OffsetDateTime.now(clock),reason,version);
+            INSERT INTO correction_requests(attendance_id,submitted_by,submitted_at,reason,original_version,request_kind)
+            VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING
+            """,id,user.id(),OffsetDateTime.now(clock),reason,version,kind);
         if (saved==0) throw ApiException.conflict("ALREADY_PENDING","この授業は申請中です。");
         return Map.of("state","PENDING");
     }
@@ -50,7 +59,7 @@ public class CorrectionRequests {
         var user = auth.current(principal);
         if (!user.admin() && (!"TEACHER".equals(user.role()) || user.teacherId()==null)) throw ApiException.forbidden();
         return Map.of("items", Rows.query(jdbc,"""
-            SELECT r.request_id,r.attendance_id,r.submitted_at,r.reason,r.original_version,
+            SELECT r.request_id,r.attendance_id,r.submitted_at,r.reason,r.original_version,r.request_kind,
                 l.lesson_id,l.lesson_date,l.period_no,sub.subject_name,s.student_no,u.display_name,a.version
             FROM correction_requests r JOIN attendances a USING(attendance_id)
             JOIN lessons l USING(lesson_id) JOIN courses c ON c.course_id=l.course_id
@@ -71,7 +80,7 @@ public class CorrectionRequests {
         String response=Input.text(body,"response",1000,true);
         int version=Input.integer(body,"version",true);
         var request=Rows.one(jdbc,"""
-            SELECT r.state,a.attendance_id,a.lesson_id,l.teacher_id,a.version
+            SELECT r.state,r.request_kind,a.attendance_id,a.lesson_id,l.teacher_id,a.version
             FROM correction_requests r JOIN attendances a USING(attendance_id) JOIN lessons l USING(lesson_id)
             WHERE r.request_id=? FOR UPDATE OF r,l
             """,id);
@@ -82,6 +91,10 @@ public class CorrectionRequests {
         long lesson=Input.id(request.get("lessonId"));
         Roster result;
         if ("APPROVED".equals(decision)) {
+            if ("SPECIAL_ABSENCE".equals(request.get("requestKind")))
+                throw ApiException.bad("特別欠席の申請は承認できません。差し戻してください。");
+            if (!"CORRECTION".equals(request.get("requestKind")) && !Objects.equals(request.get("requestKind"),body.get("statusCode")))
+                throw ApiException.bad("承認する欠席区分が申請と一致しません。種類が異なるときは差し戻してください。");
             result=service.correct(user, Input.id(request.get("attendanceId")),
                 new Correction(Input.text(body,"statusCode",20,true),Input.bool(body,"isLate",true),
                     Input.bool(body,"isEarlyLeave",true),Input.time(body,"leftAt",false),response,version,
@@ -92,6 +105,7 @@ public class CorrectionRequests {
         jdbc.update("""
             UPDATE correction_requests SET state=?,response=?,decided_at=?,decided_by=? WHERE request_id=?
             """,decision,response,OffsetDateTime.now(clock),user.id(),id);
+        notices.decided(user.id(),id,decision);
         return result;
     }
 }

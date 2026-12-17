@@ -24,7 +24,7 @@ export default function UnfinishedLessons({ version }: { version: number }) {
   if (error) return <p role="alert" className="error">未確定授業を取得できません。{error}</p>;
   if (!items.length) return null;
   return <details className="inbox">
-    <summary>未確定の授業　{items.length}件<span>全日程</span></summary>
+    <summary>未確定の授業<span className="faculty-count">{items.length}件</span><span>全日程</span></summary>
     <ul>{items.map(item => <li key={item.lessonId}>
       <div><strong>{item.subjectName}</strong><small>{item.lessonDate} ｜ {item.periodNo ? item.periodNo + "限" : "臨時"} ｜ {item.className}</small></div>
       <Link href={`/teacher/lessons/${item.lessonId}`}>{item.attendanceState === "NOT_STARTED" ? "事後入力へ" : "確定前の確認"}</Link>

@@ -2,16 +2,22 @@
 import { useEffect, useRef, useState } from "react";
 import type { Roster, RosterStudent, StatusCode } from "@/types/attendance";
 import { teacherApi } from "@/lib/teacher-api";
-import type { ReviewRequest } from "@/types/reporting";
+import { requestLabels, type ReviewRequest } from "@/types/reporting";
 import { api, errorMessage } from "@/lib/api";
 import { fromLocal, localInput } from "@/lib/date";
 export default function CorrectionDialog({ student, onClose, onSaved, finalized, request }: { request?: ReviewRequest; finalized: boolean; student: RosterStudent; onClose: () => void; onSaved: (data: Roster) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const earlyAbsence = student.statusCode === "ABSENT" && student.isEarlyLeave;
+  // 特別欠席は廃止。すでに特別欠席の記録だけ、その区分を選択肢に残す。以前の特別欠席の申請は差し戻しのみ
+  const keepSpecial = student.statusCode === "SPECIAL_ABSENCE";
+  const specialRequest = request?.requestKind === "SPECIAL_ABSENCE";
   const [status, setStatus] = useState<StatusCode>(
-    student.statusCode === "PENDING" || !student.statusCode || earlyAbsence ? "PRESENT" : student.statusCode,
+    request?.requestKind === "APPROVED_ABSENCE" ? request.requestKind :
+      student.statusCode === "PENDING" || !student.statusCode || earlyAbsence ? "PRESENT" : student.statusCode,
   );
-  const [returning, setReturning] = useState(false);
+  const [returning, setReturning] = useState(specialRequest);
+  // 退出時刻は分まで入力する。変更しなかった場合は元の時刻（秒を含む）をそのまま送る
+  const originalLeft = student.leftAt ? localInput(new Date(student.leftAt)) : "";
   const [early, setEarly] = useState(student.isEarlyLeave);
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -19,7 +25,7 @@ export default function CorrectionDialog({ student, onClose, onSaved, finalized,
     e.preventDefault(); setBusy(true); setError("");
     const data = new FormData(e.currentTarget), left = String(data.get("leftAt") ?? "");
     try {
-      const correction = { statusCode: status, isLate: status === "PRESENT" && data.has("isLate"), isEarlyLeave: status === "PRESENT" && early, leftAt: status === "PRESENT" && left ? fromLocal(left) : null, remarks: String(data.get("remarks") ?? "").trim() || null, reason: String(data.get("reason")), version: student.version };
+      const correction = { statusCode: status, isLate: status === "PRESENT" && data.has("isLate"), isEarlyLeave: status === "PRESENT" && early, leftAt: status === "PRESENT" && left ? (left === originalLeft && student.leftAt ? student.leftAt : fromLocal(left)) : null, remarks: String(data.get("remarks") ?? "").trim() || null, reason: String(data.get("reason")), version: student.version };
       const updated = request
         ? await api<Roster>(`/api/teacher/correction-requests/${request.requestId}/resolve`, {
             method: "POST",
@@ -36,14 +42,15 @@ export default function CorrectionDialog({ student, onClose, onSaved, finalized,
       ? "初回登録時刻 " + localInput(new Date(student.registeredAt), true).replace("T", " ") + " は変更しません。"
       : "初めて出席として保存すると、操作した時刻を初回登録時刻として記録します。"}</p>
     {earlyAbsence && <p className="notice">現在は早退による欠課です。退出時刻に基づいて判定します。</p>}
-    {request && <div className="notice"><strong>学生の申請内容</strong><p>{request.reason}</p>
+    {request && <div className="notice"><strong>{requestLabels[request.requestKind]}の申請</strong><p>{request.reason}</p>
+      {specialRequest ? <p>特別欠席は廃止したため、この申請は差し戻してください。</p> :
       <label>対応<select value={returning ? "return" : "approve"} onChange={e => setReturning(e.target.value === "return")}>
         <option value="approve">記録を訂正して承認</option><option value="return">記録を変えずに差し戻す</option>
-      </select></label></div>}
-    <form onSubmit={submit}>{!returning && <><label>基本区分<select value={status} onChange={e => setStatus(e.target.value as StatusCode)}>{!finalized && <option value="PENDING">{student.registeredAt ? "教員確認中（再登録不可）" : "未登録・未確認"}</option>}<option value="PRESENT">出席</option><option value="ABSENT">欠課</option><option value="APPROVED_ABSENCE">公認欠席</option><option value="SPECIAL_ABSENCE">特別欠席</option></select></label>
+      </select></label>}</div>}
+    <form onSubmit={submit}>{!returning && <><label>基本区分<select value={status} onChange={e => setStatus(e.target.value as StatusCode)}>{!finalized && <option value="PENDING">{student.registeredAt ? "教員確認中（再登録不可）" : "未登録・未確認"}</option>}<option value="PRESENT">出席</option><option value="ABSENT">欠課</option><option value="APPROVED_ABSENCE">公認欠席</option>{keepSpecial && <option value="SPECIAL_ABSENCE">特別欠席（以前の記録）</option>}</select></label>
       <label className="check"><input name="isLate" type="checkbox" disabled={status !== "PRESENT"} defaultChecked={student.isLate} />遅刻</label>
       <label className="check"><input name="isEarlyLeave" type="checkbox" disabled={status !== "PRESENT"} checked={early} onChange={e => setEarly(e.target.checked)} />早退</label>
-      <label>退出時刻（早退時は必須・日本時間）<input name="leftAt" type="datetime-local" step={1} required={status === "PRESENT" && early} disabled={status !== "PRESENT"} defaultValue={student.leftAt ? localInput(new Date(student.leftAt), true) : ""} /></label>
+      <label>退出時刻（早退時は必須・日本時間）<input name="leftAt" type="datetime-local" step={60} required={status === "PRESENT" && early} disabled={status !== "PRESENT"} defaultValue={originalLeft} /></label>
       {status === "PRESENT" && early && <p className="muted">開始から30分未満の退出は欠課、30分以降は遅刻扱いです。遅刻と重なっても1回として数えます。</p>}
       <label>備考（学生にも表示）<textarea name="remarks" maxLength={2000} rows={2} defaultValue={student.remarks ?? ""} placeholder="本人確認した到着・退出情報など" /></label>
       </>}

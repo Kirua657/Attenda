@@ -11,23 +11,22 @@ function StudentSummary({ data }: { data: Summary }) {
     ["早退", data.earlyLeaveCount], ["欠課", data.rawAbsentCount],
   ] as const;
   return <>
-    <h2>{data.subjectName}</h2>
-    <p className={styles.meta}>{data.termName}</p>
-    <section className={styles.card} aria-label="現在の出席率">
-      <p className={styles.meta}>現在の出席率（暫定）</p>
-      <p className={`${styles.rate} ${rate === null ? styles.rateUnknown : data.belowRequiredRate ? styles.rateLow : ""}`}>
-        {rate === null ? "未集計" : `${rate.toFixed(1)}%`}
-      </p>
-      {rate !== null && <progress aria-label="現在の出席率" max={100} value={rate}
-        style={{ width: "100%", accentColor: data.belowRequiredRate ? "var(--student-red)" : "var(--student-green)" }} />}
-      <p className={styles.meta}>集計対象 {data.effectivePeriods}時限 ／ 必要率 {data.requiredNumerator}/{data.requiredDenominator}</p>
-      {data.belowRequiredRate && <p className={styles.rateLow}>現在の出席率が必要率を下回っています。</p>}
+    <section className={styles.detailCard} aria-label="現在の出席率">
+      <h2>{data.subjectName}</h2>
+        <p className={styles.meta}>{data.termName}　出席率（暫定）</p>
+        <p className={`${styles.rate} ${rate === null ? styles.rateUnknown : data.belowRequiredRate ? styles.rateLow : ""}`}>
+          {rate === null ? "未集計" : `${rate.toFixed(1)}%`}
+        </p>
+        {rate !== null && <progress aria-label="現在の出席率" max={100} value={rate}
+          style={{ width: "100%", accentColor: data.belowRequiredRate ? "var(--student-red)" : "var(--student-green)" }} />}
+        <p className={styles.meta}>集計対象 {data.effectivePeriods}時限 ／ 必要率 {data.requiredNumerator}/{data.requiredDenominator}</p>
+        {data.belowRequiredRate && <p className={styles.rateLow}>現在の出席率が必要率を下回っています。</p>}
+      <dl className={styles.counters}>
+        {counters.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}回</dd></div>)}
+      </dl>
     </section>
-    <dl className={styles.counters}>
-      {counters.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}回</dd></div>)}
-    </dl>
     <section className={styles.forecast} aria-label="追加欠課の見込み">
-      <p>あと何時限欠課できるか</p>
+      <p>追加で欠課できる時限数（見込み）</p>
       <strong>{data.remainingFullAbsences === null ? "確認中" : `${data.remainingFullAbsences}時限`}</strong>
       <p>{states[data.forecastState] ?? "確認が必要です"}</p>
     </section>
@@ -58,7 +57,8 @@ export default function SummaryPanel({ endpoint, student = false }: { endpoint: 
   return <section className="panel"><h2>{data.subjectName}の出席状況</h2><p className="muted">{data.termName} / {data.displayName}</p>
     <p className="notice">設定された出席基準に基づく参考値です。最終受験資格は未確定です。</p>
     <div className="stats"><div><span>現在の出席率</span><strong>{data.currentRate === null ? "未集計" : `${data.currentRate.toFixed(1)}%`}</strong><small>確定した実施分 {data.effectivePeriods}時限</small></div><div><span>必要出席率</span><strong>{data.requiredNumerator}/{data.requiredDenominator}</strong></div><div><span>追加欠課可能時限数</span><strong>{value(data.remainingFullAbsences)}</strong></div></div>
-    {data.belowRequiredRate && <p className="notice">途中経過では必要率を下回っています。最終的な受験可否を示すものではありません。</p>}
+    <p>出席 {data.presentCount}回　遅刻 {data.lateCount}回　早退 {data.earlyLeaveCount}回　欠課 {data.rawAbsentCount}回</p>
+    {data.belowRequiredRate && <p className="notice faculty-warning">途中経過では必要率を下回っています。最終的な受験可否を示すものではありません。</p>}
     <details><summary>集計の内訳を見る</summary>
     <div className="table-scroll"><table style={{whiteSpace:"normal"}}><tbody>
       <tr><th>実施済み授業数 / 集計対象数</th><td>{data.finalizedPeriods} / {data.effectivePeriods}</td></tr>

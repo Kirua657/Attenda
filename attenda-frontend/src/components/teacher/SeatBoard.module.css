@@ -30,3 +30,17 @@
   border-radius: .4rem;
   padding: .1rem .35rem;
 }
+
+.board { gap:6px; }
+.board .front { justify-self:center; width:62%; background:#eaf0f3; color:#43576c; border-bottom:3px solid #b9cbd5; border-radius:4px; padding:3px; font-size:12px; }
+.board .seat { padding:6px; align-items:center; justify-content:center; min-height:56px; text-align:center; gap:2px; border-radius:7px; }
+.board button.seat:hover { box-shadow:inset 0 0 0 2px var(--accent); filter:none; }
+.board .seat strong { font-size:13px; line-height:1.35; }
+.board .seat .code { display:inline-block; font-size:12px; margin-right:5px; color:#456070; font-variant-numeric:tabular-nums; }
+.board .seat :global(.badge) { padding:0; font-size:11px; background:transparent; }
+.board .empty { color:#80909e; border-color:#dce5eb; }
+.board .empty strong { font-size:12px; font-weight:400; }
+.board .seat:has(.review) { border-color:#cd8316; box-shadow:inset 0 0 0 1px #cd8316; }
+.board .seat .review { font-size:11px; padding:1px 6px; }
+.board .faded { opacity:.38; }
+.heading button { font-size:13px; }

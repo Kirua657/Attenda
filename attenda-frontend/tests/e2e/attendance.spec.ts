@@ -53,7 +53,7 @@ test("教員のQR発行から学生のカメラ登録、確定、理由付き訂
       } });
     }, { image });
     const student = await studentContext.newPage(); await login(student, "student-a");
-    await expect(student.getByRole("heading", { name: "今日の授業", exact: true })).toBeVisible();
+    await expect(student.getByRole("link", { name: "Attenda", exact: true })).toHaveCount(0);
     await expect(student.getByRole("navigation", { name: "学生メニュー" })).toBeInViewport();
     if (process.env.ATTENDA_SCREENSHOTS) {
       await student.screenshot({ path: path.join(process.env.ATTENDA_SCREENSHOTS, "student-home-mobile.png") });
@@ -83,7 +83,7 @@ test("教員のQR発行から学生のカメラ登録、確定、理由付き訂
       await student.screenshot({ path: path.join(process.env.ATTENDA_SCREENSHOTS, "student-mobile.png"), fullPage: true });
     }
     expect(await student.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await student.getByRole("link", { name: "ホーム", exact: true }).click();
+    await student.getByRole("link", { name: "設定", exact: true }).click();
     await student.getByRole("button", { name: "ログアウト" }).click();
     await expect(student).toHaveURL(/\/login$/);
   } finally { await teacherContext.close(); await studentContext.close(); }

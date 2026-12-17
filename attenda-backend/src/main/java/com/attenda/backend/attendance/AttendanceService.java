@@ -292,6 +292,8 @@ public class AttendanceService {
             || !Set.of("PENDING","PRESENT","ABSENT","APPROVED_ABSENCE","SPECIAL_ABSENCE").contains(req.statusCode())) throw ApiException.bad("区分・遅刻早退・更新版・1000文字以内の理由を入力してください。");
         if(!"PRESENT".equals(req.statusCode()) && (req.isLate() || req.isEarlyLeave())) throw ApiException.bad("欠課等の区分へ遅刻・早退を重複して設定できません。");
         Map<String,Object> a=jdbc.queryForMap("SELECT * FROM attendances WHERE attendance_id=?",aid);
+        // 特別欠席は使わない運用にした。すでに特別欠席の記録をそのまま直す場合だけ受け付ける
+        if("SPECIAL_ABSENCE".equals(req.statusCode()) && !"SPECIAL_ABSENCE".equals(a.get("status_code")))throw ApiException.bad("特別欠席は新しく設定できません。");
         if("FINALIZED".equals(l.get("attendance_state")) && "PENDING".equals(req.statusCode()))throw ApiException.conflict("INVALID_STATE","確定済みの授業を未確認へ戻せません。");
         if(number(a,"version")!=req.version()) throw ApiException.conflict("STALE_VERSION","他の操作で更新されています。一覧を再取得してください。");
         OffsetDateTime instant=now(), registered=time(a,"registered_at");
